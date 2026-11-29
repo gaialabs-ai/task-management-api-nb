@@ -99,10 +99,16 @@ func LoadConfig() (Config, error) {
 	return cfg, nil
 }
 
+// isPlainEmail reports whether s is a bare address without a display name.
+func isPlainEmail(s string) bool {
+	addr, err := mail.ParseAddress(s)
+	return err == nil && addr.Address == s
+}
+
 // Validate checks the configuration values.
 func (c Config) Validate() error {
 	var errs []error
-	if addr, err := mail.ParseAddress(c.From); err != nil || addr.Address != c.From {
+	if !isPlainEmail(c.From) {
 		errs = append(errs, fmt.Errorf("%s: %q is not a plain email address", EnvFrom, c.From))
 	}
 	if c.MaxAttempts < 1 || c.MaxAttempts > maxAllowedAttempts {

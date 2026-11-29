@@ -10,7 +10,6 @@ import (
 	"io"
 	"math/rand/v2"
 	"net/http"
-	"net/mail"
 	"strconv"
 	"strings"
 	"time"
@@ -90,12 +89,10 @@ func WithHTTPClient(c *http.Client) Option {
 // WithSandbox enables or disables SendGrid sandbox mode in the payload.
 func WithSandbox(on bool) Option { return func(n *Notifier) { n.sandbox = on } }
 
-// WithRetry sets the maximum attempts (>=1) and backoff bounds.
+// WithRetry sets the maximum attempts and backoff bounds (attempts <1 are
+// treated as 1 by New).
 func WithRetry(maxAttempts int, base, maxDelay time.Duration) Option {
 	return func(n *Notifier) {
-		if maxAttempts < 1 {
-			maxAttempts = 1
-		}
 		n.maxAttempts, n.baseBackoff, n.maxBackoff = maxAttempts, base, maxDelay
 	}
 }
@@ -112,11 +109,11 @@ func New(cfg Config, opts ...Option) *Notifier {
 		maxBackoff:  cfg.MaxBackoff,
 		sleep:       sleepCtx,
 	}
-	if n.maxAttempts < 1 {
-		n.maxAttempts = 1
-	}
 	for _, o := range opts {
 		o(n)
+	}
+	if n.maxAttempts < 1 {
+		n.maxAttempts = 1
 	}
 	return n
 }
@@ -261,25 +258,25 @@ func parseRetryAfter(v string, now time.Time) time.Duration {
 	if v == "" {
 		return 0
 	}
-	var d time.Duration
 	if secs, err := strconv.Atoi(v); err == nil {
+		// Compare as ints first so huge values cannot overflow time.Duration.
 		if secs <= 0 {
 			return 0
 		}
-		if secs > int(maxRetryAfter/time.Second) {
+		if secs >= int(maxRetryAfter/time.Second) {
 			return maxRetryAfter
 		}
-		d = time.Duration(secs) * time.Second
-	} else if t, err := http.ParseTime(v); err == nil {
-		d = t.Sub(now)
+		return time.Duration(secs) * time.Second
 	}
+	t, err := http.ParseTime(v)
+	if err != nil {
+		return 0
+	}
+	d := t.Sub(now)
 	if d <= 0 {
 		return 0
 	}
-	if d > maxRetryAfter {
-		d = maxRetryAfter
-	}
-	return d
+	return min(d, maxRetryAfter)
 }
 
 func sleepCtx(ctx context.Context, d time.Duration) error {
@@ -300,8 +297,7 @@ func validateAssignee(email string) error {
 	if email == "" {
 		return fmt.Errorf("%w: assignee email is empty", ErrInvalidInput)
 	}
-	addr, err := mail.ParseAddress(email)
-	if err != nil || addr.Address != email || !strings.Contains(email[strings.LastIndex(email, "@"):], ".") {
+	if !isPlainEmail(email) || !strings.Contains(email[strings.LastIndex(email, "@"):], ".") {
 		return fmt.Errorf("%w: assignee %q is not a valid email address", ErrInvalidInput, email)
 	}
 	return nil

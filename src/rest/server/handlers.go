@@ -30,7 +30,9 @@ func (noopNotifier) Enabled() bool { return false }
 
 func (noopNotifier) TaskAssigned(context.Context, string, string) error { return nil }
 
-// defaultNotifyTimeout bounds one background notification (all retries).
+// defaultNotifyTimeout bounds one background notification (all retries). It is
+// only a fallback for handlers built without WithNotifyTimeout; main passes
+// notify.Config.Budget().
 const defaultNotifyTimeout = 15 * time.Second
 
 // Handler holds the HTTP handlers

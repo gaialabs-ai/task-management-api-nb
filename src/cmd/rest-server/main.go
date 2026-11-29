@@ -80,8 +80,10 @@ func main() {
 	// Stop accepting HTTP requests first
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
+	shutdownFailed := false
 	if err := srv.Shutdown(ctx); err != nil {
-		log.Printf("HTTP server forced to shutdown: %v", err)
+		log.Printf("Server forced to shutdown: %v", err)
+		shutdownFailed = true
 	}
 
 	// Then drain in-flight notifications with a bounded timeout
@@ -91,16 +93,22 @@ func main() {
 		log.Printf("Notification drain incomplete: %v", err)
 	}
 
+	if shutdownFailed {
+		// Deferred calls do not run on os.Exit.
+		cancel()
+		drainCancel()
+		os.Exit(1)
+	}
+
 	log.Println("Server shutdown complete")
 }
 
+// maxDrainTimeout is a shutdown-only ceiling on top of notify.Config.Budget().
+const maxDrainTimeout = 30 * time.Second
+
 // drainTimeout bounds how long shutdown waits for notifications.
 func drainTimeout(cfg notify.Config) time.Duration {
-	d := cfg.Budget()
-	if d > 30*time.Second {
-		d = 30 * time.Second
-	}
-	return d
+	return min(cfg.Budget(), maxDrainTimeout)
 }
 
 // corsMiddleware adds CORS headers to responses
