@@ -9,29 +9,105 @@ import (
 	"os/user"
 	"runtime"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/cloudstreet-dev/REST-gRPC-in-33-Languages/code/go/internal/models"
-	"github.com/cloudstreet-dev/REST-gRPC-in-33-Languages/code/go/internal/notify"
 	"github.com/cloudstreet-dev/REST-gRPC-in-33-Languages/code/go/internal/services"
 	"github.com/gin-gonic/gin"
 )
+
+// Notifier sends assignment notifications. *notify.Notifier implements it.
+type Notifier interface {
+	Enabled() bool
+	TaskAssigned(ctx context.Context, assignee, title string) error
+}
+
+// noopNotifier is used when no notifier is injected.
+type noopNotifier struct{}
+
+func (noopNotifier) Enabled() bool { return false }
+
+func (noopNotifier) TaskAssigned(context.Context, string, string) error { return nil }
+
+// defaultNotifyTimeout bounds one background notification (all retries).
+const defaultNotifyTimeout = 15 * time.Second
 
 // Handler holds the HTTP handlers
 type Handler struct {
 	taskService    *services.TaskService
 	commentService *services.CommentService
-	notifier       *notify.Notifier
+	notifier       Notifier
+	notifyTimeout  time.Duration
 	startedAt      time.Time
+
+	// In-flight notification tracking. mu guards closed and wg.Add so Add never
+	// races with Wait in Shutdown.
+	mu         sync.Mutex
+	closed     bool
+	wg         sync.WaitGroup
+	baseCtx    context.Context // detached from requests; cancelled if drain times out
+	baseCancel context.CancelFunc
 }
 
-// NewHandler creates a new handler instance
-func NewHandler(taskService *services.TaskService) *Handler {
-	return &Handler{
+// HandlerOption customises a Handler.
+type HandlerOption func(*Handler)
+
+// WithNotifier injects the notifier. A nil value disables notifications.
+func WithNotifier(n Notifier) HandlerOption {
+	return func(h *Handler) {
+		if n != nil {
+			h.notifier = n
+		}
+	}
+}
+
+// WithNotifyTimeout sets the timeout applied to each background notification.
+func WithNotifyTimeout(d time.Duration) HandlerOption {
+	return func(h *Handler) {
+		if d > 0 {
+			h.notifyTimeout = d
+		}
+	}
+}
+
+// NewHandler creates a new handler instance. Without WithNotifier, no
+// notifications are sent.
+func NewHandler(taskService *services.TaskService, opts ...HandlerOption) *Handler {
+	h := &Handler{
 		taskService:    taskService,
 		commentService: services.NewCommentService(taskService),
-		notifier:       notify.FromEnv(),
+		notifier:       noopNotifier{},
+		notifyTimeout:  defaultNotifyTimeout,
 		startedAt:      time.Now(),
+	}
+	h.baseCtx, h.baseCancel = context.WithCancel(context.Background())
+	for _, o := range opts {
+		o(h)
+	}
+	return h
+}
+
+// Shutdown stops accepting new notifications and waits for in-flight ones. If
+// ctx expires first, remaining sends are cancelled and ctx.Err() is returned.
+func (h *Handler) Shutdown(ctx context.Context) error {
+	h.mu.Lock()
+	h.closed = true
+	h.mu.Unlock()
+
+	done := make(chan struct{})
+	go func() {
+		h.wg.Wait()
+		close(done)
+	}()
+	select {
+	case <-done:
+		h.baseCancel()
+		return nil
+	case <-ctx.Done():
+		h.baseCancel()
+		<-done // cancelled sends return promptly
+		return ctx.Err()
 	}
 }
 
@@ -199,12 +275,25 @@ func (h *Handler) createTask(c *gin.Context) {
 
 // notifyAssigned emails the assignee in the background; a failure never fails the request.
 func (h *Handler) notifyAssigned(assignee, title string) {
-	if !h.notifier.Enabled() {
-		log.Printf("SENDGRID_API_KEY is not set; not notifying %s", assignee)
+	if assignee == "" {
 		return
 	}
+	if !h.notifier.Enabled() {
+		log.Printf("notifications disabled (SENDGRID_API_KEY not set); not notifying %s", assignee)
+		return
+	}
+	h.mu.Lock()
+	if h.closed {
+		h.mu.Unlock()
+		log.Printf("handler is shutting down; not notifying %s", assignee)
+		return
+	}
+	h.wg.Add(1)
+	h.mu.Unlock()
+
 	go func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+		defer h.wg.Done()
+		ctx, cancel := context.WithTimeout(h.baseCtx, h.notifyTimeout)
 		defer cancel()
 		if err := h.notifier.TaskAssigned(ctx, assignee, title); err != nil {
 			log.Printf("Failed to notify %s: %v", assignee, err)

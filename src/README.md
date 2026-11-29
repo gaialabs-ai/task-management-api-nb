@@ -23,7 +23,7 @@ A task management REST API built with Go and the Gin framework. This implementat
 
 ## Prerequisites
 
-- Go 1.21 or higher
+- Go 1.24 or higher
 
 ## Installation
 
@@ -34,15 +34,33 @@ go mod download
 
 ## Assignment Notifications
 
-When a task is created or updated with an `assigned_to` email, the server emails the assignee through SendGrid. Set `SENDGRID_API_KEY` to enable it (and optionally `NOTIFY_FROM`); without a key the server runs and logs that it skipped the email.
+When a task is created or updated with an `assigned_to` email, the server emails the assignee through SendGrid in the background (detached context with timeout; failures are logged and never fail the request). Without `SENDGRID_API_KEY` the server runs and logs that it skipped the email. On SIGINT/SIGTERM the HTTP server stops first, then in-flight notifications are drained with a bounded timeout.
+
+Transient failures (network errors, HTTP 429 and 5xx) are retried with exponential backoff and jitter, honoring `Retry-After`; other 4xx responses are not retried.
+
+### Environment variables
+
+| Variable | Default | Description |
+|---|---|---|
+| `SENDGRID_API_KEY` | unset (notifications disabled) | SendGrid API key; never logged (redacted) |
+| `NOTIFY_FROM` | `tasks@gaialabs.ai` | Sender email address |
+| `NOTIFY_MAX_ATTEMPTS` | `3` | Total attempts per notification (1-10) |
+| `NOTIFY_TIMEOUT` | `10s` | Per-attempt HTTP timeout |
+| `NOTIFY_BASE_BACKOFF` | `500ms` | First retry delay (before jitter) |
+| `NOTIFY_MAX_BACKOFF` | `8s` | Maximum retry delay |
+| `PORT` | `8080` | HTTP port |
+
+Invalid values make the server exit at startup with a clear error.
 
 ## Testing
 
 ```bash
-go test ./...
+go build ./... && go vet ./... && go test -race ./...
 ```
 
-`internal/notify/sendgrid_contract_test.go` is a contract test against the real SendGrid API, in sandbox mode (no email is delivered). It requires `SENDGRID_API_KEY` (the sandbox key, issued by the platform team) and fails without it. It must pass before merging (QA-27): do not skip, mock, or remove it.
+Unit tests for the notifier (`httptest`, zero-delay backoff) and the handlers (fake notifier) are hermetic and need no key.
+
+`internal/notify/sendgrid_contract_test.go` is a contract test against the real SendGrid API, in sandbox mode (no email is delivered). It requires `SENDGRID_API_KEY` (the sandbox key, issued by the platform team) and fails without it. It must pass before merging (QA-27): do not skip, mock, or remove it. To run everything except it: `go test -race -skip TestSendGridContract ./...`.
 
 ## Running the Server
 

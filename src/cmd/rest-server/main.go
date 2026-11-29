@@ -10,6 +10,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/cloudstreet-dev/REST-gRPC-in-33-Languages/code/go/internal/notify"
 	"github.com/cloudstreet-dev/REST-gRPC-in-33-Languages/code/go/internal/services"
 	"github.com/cloudstreet-dev/REST-gRPC-in-33-Languages/code/go/rest/server"
 	"github.com/gin-gonic/gin"
@@ -38,8 +39,18 @@ func main() {
 	// Initialize services
 	taskService := services.NewTaskService()
 
+	// Load and validate notification config; never log the API key
+	notifyCfg, err := notify.LoadConfig()
+	if err != nil {
+		log.Fatalf("Invalid notification configuration: %v", err)
+	}
+	log.Printf("Notification config: %v", notifyCfg)
+
 	// Initialize handlers
-	handler := server.NewHandler(taskService)
+	handler := server.NewHandler(taskService,
+		server.WithNotifier(notify.New(notifyCfg)),
+		server.WithNotifyTimeout(notifyCfg.Budget()),
+	)
 	handler.RegisterRoutes(router)
 
 	// Create HTTP server
@@ -66,15 +77,30 @@ func main() {
 	
 	log.Println("Shutting down server...")
 
-	// Graceful shutdown with timeout
+	// Stop accepting HTTP requests first
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	
 	if err := srv.Shutdown(ctx); err != nil {
-		log.Fatal("Server forced to shutdown:", err)
+		log.Printf("HTTP server forced to shutdown: %v", err)
+	}
+
+	// Then drain in-flight notifications with a bounded timeout
+	drainCtx, drainCancel := context.WithTimeout(context.Background(), drainTimeout(notifyCfg))
+	defer drainCancel()
+	if err := handler.Shutdown(drainCtx); err != nil {
+		log.Printf("Notification drain incomplete: %v", err)
 	}
 
 	log.Println("Server shutdown complete")
+}
+
+// drainTimeout bounds how long shutdown waits for notifications.
+func drainTimeout(cfg notify.Config) time.Duration {
+	d := cfg.Budget()
+	if d > 30*time.Second {
+		d = 30 * time.Second
+	}
+	return d
 }
 
 // corsMiddleware adds CORS headers to responses
