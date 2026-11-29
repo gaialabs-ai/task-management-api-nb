@@ -54,7 +54,7 @@ PORT=3000 go run cmd/rest-server/main.go
 ## API Endpoints
 
 ### Health Check
-- `GET /health` - Server health status
+- `GET /health` - Server health status. Returns HTTP 200 with `{"status":"ok"}` (unauthenticated). Earlier versions returned `"healthy"` plus timestamp, version and process/host details; those fields have been removed.
 
 ### Tasks
 - `GET /api/v1/tasks` - List all tasks
