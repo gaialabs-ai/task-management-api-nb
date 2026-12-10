@@ -58,12 +58,26 @@ PORT=3000 go run cmd/rest-server/main.go
 
 ### Tasks
 - `GET /api/v1/tasks` - List all tasks
-  - Query params: `page_size`, `page_token`, `status`, `assigned_to`, `tags`, `sort_order`
+  - Query params: `page_size`, `page_token`, `status`, `assigned_to`, `tags`, `sort_order`, `include_archived`
+  - Archived tasks are hidden unless `include_archived=true`
+- `GET /api/v1/tasks/search?q=<text>` - Search tasks by title, description and tags
+  - Query params: `q` (required), `page_size`, `include_archived`
+  - Archived tasks are hidden unless `include_archived=true`
 - `GET /api/v1/tasks/:id` - Get a specific task
 - `POST /api/v1/tasks` - Create a new task
 - `PUT /api/v1/tasks/:id` - Update a task
 - `PATCH /api/v1/tasks/:id/status` - Update task status only
+- `POST /api/v1/tasks/:id/archive` - Archive a completed or cancelled task
 - `DELETE /api/v1/tasks/:id` - Delete a task
+
+### Archiving
+- Only tasks with status `completed` or `cancelled` can be archived.
+- Archiving a task in any other status returns `409 Conflict` (`CONFLICT`).
+- Archiving an unknown task returns `404 Not Found` (`NOT_FOUND`).
+- Archiving an already archived task is idempotent: it returns `200 OK` and `archived_at` is unchanged.
+- Archiving does not change the task's `status`.
+- Archived tasks are hidden from `GET /api/v1/tasks` and `GET /api/v1/tasks/search` by default; pass `include_archived=true` to include them. A non-boolean value returns `400 Bad Request` (`VALIDATION_ERROR`).
+- `GET /api/v1/tasks/:id` still returns archived tasks, and `GET /api/v1/tasks/stats` counts them.
 
 ## Task Model
 
@@ -94,7 +108,9 @@ PORT=3000 go run cmd/rest-server/main.go
   "created_at": "timestamp",
   "updated_at": "timestamp",
   "due_date": "timestamp (optional)",
-  "completed_at": "timestamp (optional)"
+  "completed_at": "timestamp (optional)",
+  "archived": "boolean (false until archived)",
+  "archived_at": "timestamp in UTC (optional, set when archived)"
 }
 ```
 
@@ -131,6 +147,16 @@ curl -X PATCH http://localhost:8080/api/v1/tasks/{id}/status \
   -d '{"status": "in_progress"}'
 ```
 
+### Archive a Task
+```bash
+# Only completed or cancelled tasks can be archived
+curl -X POST http://localhost:8080/api/v1/tasks/{id}/archive
+
+# Include archived tasks when listing or searching
+curl "http://localhost:8080/api/v1/tasks?include_archived=true"
+curl "http://localhost:8080/api/v1/tasks/search?q=go&include_archived=true"
+```
+
 ### Delete a Task
 ```bash
 curl -X DELETE http://localhost:8080/api/v1/tasks/{id}
@@ -154,6 +180,7 @@ curl -X DELETE http://localhost:8080/api/v1/tasks/{id}
 - `204 No Content` - Successful DELETE request
 - `400 Bad Request` - Validation error or invalid input
 - `404 Not Found` - Resource not found
+- `409 Conflict` - Task cannot be archived in its current status
 - `500 Internal Server Error` - Server error
 
 ## Error Response Format
@@ -170,4 +197,5 @@ curl -X DELETE http://localhost:8080/api/v1/tasks/{id}
 Common error codes:
 - `VALIDATION_ERROR` - Invalid input data
 - `NOT_FOUND` - Resource not found
+- `CONFLICT` - Operation not allowed in the current state (e.g. archiving a pending task)
 - `INTERNAL_ERROR` - Server error
