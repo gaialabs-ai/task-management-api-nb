@@ -1,7 +1,6 @@
 package services
 
 import (
-	"fmt"
 	"sort"
 	"sync"
 	"time"
@@ -90,5 +89,5 @@ func (s *CommentService) DeleteComment(taskID, commentID string) error {
 		}
 	}
 
-	return fmt.Errorf("comment with ID %s on task %s: %w", commentID, taskID, ErrCommentNotFound)
+	return newError(ErrCommentNotFound, "comment with ID %s not found on task %s", commentID, taskID)
 }

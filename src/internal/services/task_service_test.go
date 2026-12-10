@@ -152,3 +152,15 @@ func TestArchiveTaskConcurrent(t *testing.T) {
 	}
 	wg.Wait()
 }
+
+func TestSentinelErrorMessagesPreserved(t *testing.T) {
+	svc := NewTaskService()
+	_, err := svc.GetTask("nope")
+	if !errors.Is(err, ErrTaskNotFound) || err.Error() != "task with ID nope not found" {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	err = newError(ErrInvalidInput, "invalid priority: %s", "x")
+	if !errors.Is(err, ErrInvalidInput) || err.Error() != "invalid priority: x" {
+		t.Fatalf("unexpected error: %v", err)
+	}
+}
