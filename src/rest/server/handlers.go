@@ -185,12 +185,7 @@ func (h *Handler) getTask(c *gin.Context) {
 
 	task, err := h.taskService.GetTask(id)
 	if err != nil {
-		c.JSON(http.StatusNotFound, models.ErrorResponse{
-			Error: models.ErrorDetail{
-				Code:    "NOT_FOUND",
-				Message: err.Error(),
-			},
-		})
+		respondServiceError(c, err)
 		return
 	}
 
@@ -289,12 +284,7 @@ func (h *Handler) deleteTask(c *gin.Context) {
 
 	err := h.taskService.DeleteTask(id)
 	if err != nil {
-		c.JSON(http.StatusNotFound, models.ErrorResponse{
-			Error: models.ErrorDetail{
-				Code:    "NOT_FOUND",
-				Message: err.Error(),
-			},
-		})
+		respondServiceError(c, err)
 		return
 	}
 
@@ -307,12 +297,7 @@ func (h *Handler) listComments(c *gin.Context) {
 
 	response, err := h.commentService.ListComments(taskID)
 	if err != nil {
-		c.JSON(http.StatusNotFound, models.ErrorResponse{
-			Error: models.ErrorDetail{
-				Code:    "NOT_FOUND",
-				Message: err.Error(),
-			},
-		})
+		respondServiceError(c, err)
 		return
 	}
 
@@ -336,12 +321,7 @@ func (h *Handler) addComment(c *gin.Context) {
 
 	comment, err := h.commentService.AddComment(taskID, req)
 	if err != nil {
-		c.JSON(http.StatusNotFound, models.ErrorResponse{
-			Error: models.ErrorDetail{
-				Code:    "NOT_FOUND",
-				Message: err.Error(),
-			},
-		})
+		respondServiceError(c, err)
 		return
 	}
 
@@ -355,12 +335,7 @@ func (h *Handler) deleteComment(c *gin.Context) {
 
 	err := h.commentService.DeleteComment(taskID, commentID)
 	if err != nil {
-		c.JSON(http.StatusNotFound, models.ErrorResponse{
-			Error: models.ErrorDetail{
-				Code:    "NOT_FOUND",
-				Message: err.Error(),
-			},
-		})
+		respondServiceError(c, err)
 		return
 	}
 
