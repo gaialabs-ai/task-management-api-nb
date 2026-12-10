@@ -27,3 +27,4 @@ go run cmd/rest-server/main.go   # serves on $PORT, default 8080
 - Every new or changed endpoint is listed in `src/README.md` under "API Endpoints", with its query parameters.
 - Don't commit build output. `src/server` is an old binary; leave it alone and don't add new ones.
 - Run `gofmt` and `go vet ./...` before you commit.
+- Every handler logs failures with `slog.Error`.
