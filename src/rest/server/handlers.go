@@ -1,6 +1,7 @@
 package server
 
 import (
+	"errors"
 	"fmt"
 	"net/http"
 	"os"
@@ -47,6 +48,7 @@ func (h *Handler) RegisterRoutes(router *gin.Engine) {
 			tasks.POST("", h.createTask)
 			tasks.PUT("/:id", h.updateTask)
 			tasks.PATCH("/:id/status", h.updateTaskStatus)
+			tasks.POST("/:id/archive", h.archiveTask)
 			tasks.DELETE("/:id", h.deleteTask)
 
 			tasks.GET("/:id/comments", h.listComments)
@@ -262,6 +264,34 @@ func (h *Handler) updateTaskStatus(c *gin.Context) {
 		if err.Error() == fmt.Sprintf("task with ID %s not found", id) {
 			status = http.StatusNotFound
 			code = "NOT_FOUND"
+		}
+
+		c.JSON(status, models.ErrorResponse{
+			Error: models.ErrorDetail{
+				Code:    code,
+				Message: err.Error(),
+			},
+		})
+		return
+	}
+
+	c.JSON(http.StatusOK, task)
+}
+
+// archiveTask handles POST /tasks/:id/archive
+func (h *Handler) archiveTask(c *gin.Context) {
+	task, err := h.taskService.ArchiveTask(c.Param("id"))
+	if err != nil {
+		status := http.StatusInternalServerError
+		code := "INTERNAL_ERROR"
+
+		switch {
+		case errors.Is(err, services.ErrTaskNotFound):
+			status = http.StatusNotFound
+			code = "NOT_FOUND"
+		case errors.Is(err, services.ErrTaskNotArchivable):
+			status = http.StatusConflict
+			code = "CONFLICT"
 		}
 
 		c.JSON(status, models.ErrorResponse{
