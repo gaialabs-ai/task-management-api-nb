@@ -121,12 +121,11 @@ func (h *Handler) listTasks(c *gin.Context) {
 func (h *Handler) searchTasks(c *gin.Context) {
 	var query models.SearchTasksQuery
 	if err := c.ShouldBindQuery(&query); err != nil {
-		c.JSON(http.StatusBadRequest, models.ErrorResponse{
-			Error: models.ErrorDetail{
-				Code:    "VALIDATION_ERROR",
-				Message: "Query parameter 'q' is required",
-			},
-		})
+		message := err.Error()
+		if c.Query("q") == "" {
+			message = "Query parameter 'q' is required"
+		}
+		respondError(c, http.StatusBadRequest, "VALIDATION_ERROR", message)
 		return
 	}
 
@@ -219,12 +218,7 @@ func (h *Handler) updateTask(c *gin.Context) {
 			code = "VALIDATION_ERROR"
 		}
 
-		c.JSON(status, models.ErrorResponse{
-			Error: models.ErrorDetail{
-				Code:    code,
-				Message: err.Error(),
-			},
-		})
+		respondError(c, status, code, err.Error())
 		return
 	}
 
@@ -266,12 +260,7 @@ func (h *Handler) updateTaskStatus(c *gin.Context) {
 			code = "NOT_FOUND"
 		}
 
-		c.JSON(status, models.ErrorResponse{
-			Error: models.ErrorDetail{
-				Code:    code,
-				Message: err.Error(),
-			},
-		})
+		respondError(c, status, code, err.Error())
 		return
 	}
 
@@ -294,12 +283,7 @@ func (h *Handler) archiveTask(c *gin.Context) {
 			code = "CONFLICT"
 		}
 
-		c.JSON(status, models.ErrorResponse{
-			Error: models.ErrorDetail{
-				Code:    code,
-				Message: err.Error(),
-			},
-		})
+		respondError(c, status, code, err.Error())
 		return
 	}
 
@@ -388,4 +372,14 @@ func (h *Handler) deleteComment(c *gin.Context) {
 	}
 
 	c.Status(http.StatusNoContent)
+}
+
+// respondError writes the standard error response body.
+func respondError(c *gin.Context, status int, code, message string) {
+	c.JSON(status, models.ErrorResponse{
+		Error: models.ErrorDetail{
+			Code:    code,
+			Message: message,
+		},
+	})
 }

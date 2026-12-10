@@ -306,6 +306,20 @@ func TestInvalidIncludeArchived(t *testing.T) {
 	}
 }
 
+// TestSearchInvalidIncludeArchivedMessage verifies the search error message
+// does not claim q is missing when q is present.
+func TestSearchInvalidIncludeArchivedMessage(t *testing.T) {
+	router := newTestRouter(t)
+	rec := doRequest(t, router, http.MethodGet, "/api/v1/tasks/search?q=task&include_archived=notabool", nil)
+	var resp models.ErrorResponse
+	if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	if resp.Error.Message == "Query parameter 'q' is required" {
+		t.Errorf("misleading message: %q", resp.Error.Message)
+	}
+}
+
 // TestGetArchivedTask verifies GET /:id still returns an archived task.
 func TestGetArchivedTask(t *testing.T) {
 	router := newTestRouter(t)
