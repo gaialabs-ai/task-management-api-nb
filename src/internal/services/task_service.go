@@ -2,6 +2,7 @@ package services
 
 import (
 	"fmt"
+	"log/slog"
 	"sort"
 	"strconv"
 	"strings"
@@ -181,7 +182,7 @@ func (s *TaskService) UpdateTask(id string, req models.UpdateTaskRequest) (*mode
 			return nil, fmt.Errorf("invalid status: %s", *req.Status)
 		}
 		task.Status = *req.Status
-		
+
 		// Set completed time if status changes to completed
 		if task.Status == models.TaskStatusCompleted && task.CompletedAt == nil {
 			now := time.Now()
@@ -262,6 +263,9 @@ func (s *TaskService) SearchTasks(query models.SearchTasksQuery) *models.SearchT
 
 	var matches []scored
 	for _, task := range s.tasks {
+		if task.Archived && !query.IncludeArchived {
+			continue
+		}
 		score := 0
 		if strings.Contains(strings.ToLower(task.Title), q) {
 			score += 3
@@ -304,6 +308,36 @@ func (s *TaskService) SearchTasks(query models.SearchTasksQuery) *models.SearchT
 	}
 }
 
+// ArchiveTask archives a completed or cancelled task. Archiving an already
+// archived task is a no-op that returns the task unchanged. Returns
+// ErrTaskNotFound if the task does not exist and ErrTaskNotArchivable if its
+// status is not completed or cancelled.
+func (s *TaskService) ArchiveTask(id string) (*models.Task, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	task, exists := s.tasks[id]
+	if !exists {
+		return nil, ErrTaskNotFound
+	}
+
+	if task.Archived {
+		return task, nil
+	}
+
+	if task.Status != models.TaskStatusCompleted && task.Status != models.TaskStatusCancelled {
+		return nil, ErrTaskNotArchivable
+	}
+
+	now := time.Now().UTC()
+	task.Archived = true
+	task.ArchivedAt = &now
+	task.UpdatedAt = now
+
+	slog.Info("task archived", "task_id", id)
+	return task, nil
+}
+
 // DeleteTask deletes a task by ID
 func (s *TaskService) DeleteTask(id string) error {
 	s.mu.Lock()
@@ -322,6 +356,11 @@ func (s *TaskService) filterTasks(tasks []*models.Task, query models.ListTasksQu
 	var filtered []*models.Task
 
 	for _, task := range tasks {
+		// Hide archived tasks unless explicitly requested
+		if task.Archived && !query.IncludeArchived {
+			continue
+		}
+
 		// Filter by status
 		if query.Status != "" && task.Status != query.Status {
 			continue
