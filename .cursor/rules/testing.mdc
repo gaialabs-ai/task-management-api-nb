@@ -1,0 +1,11 @@
+---
+description: Tests
+globs: src/**/*_test.go
+alwaysApply: false
+---
+
+- Tests live next to the code they test, in `<file>_test.go`.
+- Write table-driven tests with `t.Run` and a short name per case.
+- Handler tests use `httptest.NewRecorder` with a real `gin.Engine` built through `RegisterRoutes`; set `gin.SetMode(gin.TestMode)`.
+- Check the error code in the JSON body, not only the status.
+- Every new endpoint gets at least one success case and one error case.

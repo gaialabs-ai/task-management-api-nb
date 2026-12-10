@@ -1,0 +1,11 @@
+---
+description: Go style for this repository
+globs: src/**/*.go
+alwaysApply: true
+---
+
+- Format with `gofmt`; imports in two groups: standard library, then everything else.
+- Exported identifiers have a doc comment that starts with the identifier's name.
+- Return early on errors; no `else` after a `return`.
+- Use `log/slog` for new logging. Don't add `fmt.Printf` or `log.Printf` calls outside `main.go`.
+- Keep functions under about 60 lines; split helpers out instead of nesting.

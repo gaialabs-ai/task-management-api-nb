@@ -1,0 +1,10 @@
+---
+description: How HTTP handlers are written
+globs: src/rest/**/*.go
+alwaysApply: false
+---
+
+- Bind request bodies with `c.ShouldBindJSON` and query strings with `c.ShouldBindQuery` into types from `internal/models`.
+- Every error response is a `models.ErrorResponse`. Codes are UPPER_SNAKE_CASE: `VALIDATION_ERROR` (400), `NOT_FOUND` (404), `CONFLICT` (409), `INTERNAL_ERROR` (500).
+- Map service errors to a status with `errors.Is` against the sentinels in `internal/services/errors.go` (see `src/internal/services/AGENTS.md`).
+- New routes go under the `/api/v1` group in `RegisterRoutes`; fixed paths (like `/search`) are registered before `/:id`.
