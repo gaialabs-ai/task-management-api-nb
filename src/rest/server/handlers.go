@@ -121,7 +121,10 @@ func (h *Handler) listTasks(c *gin.Context) {
 func (h *Handler) searchTasks(c *gin.Context) {
 	var query models.SearchTasksQuery
 	if err := c.ShouldBindQuery(&query); err != nil {
-		apierror.Write(c, apierror.FromQueryError(err))
+		apiErr := apierror.FromQueryError(err)
+		// Preserve the message clients saw before the envelope change.
+		apiErr.Message = "Query parameter 'q' is required"
+		apierror.Write(c, apiErr)
 		return
 	}
 

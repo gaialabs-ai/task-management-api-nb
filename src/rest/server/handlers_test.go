@@ -98,6 +98,7 @@ func TestSearchTasksRequiresQuery(t *testing.T) {
 	require.Equal(t, http.StatusBadRequest, rec.Code)
 	inner := errorEnvelope(t, rec)
 	assert.Equal(t, "VALIDATION_ERROR", inner["code"])
+	assert.Equal(t, "Query parameter 'q' is required", inner["message"])
 	assert.Equal(t, []string{"q"}, detailFields(t, inner))
 }
 
