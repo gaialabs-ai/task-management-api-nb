@@ -460,3 +460,21 @@ func TestPanicRecovery(t *testing.T) {
 	rec = do(t, router, http.MethodGet, "/health", "")
 	assert.Equal(t, http.StatusOK, rec.Code)
 }
+
+// TestHealthCharacterization pins the shape of /health as it was before the
+// health package replaced it.
+func TestHealthCharacterization(t *testing.T) {
+	router := newTestRouter(t)
+	rec := do(t, router, http.MethodGet, "/health", "")
+	require.Equal(t, http.StatusOK, rec.Code)
+	body := decodeMap(t, rec)
+	for _, key := range []string{"status", "timestamp", "service", "version", "process"} {
+		assert.Contains(t, body, key)
+	}
+	assert.Equal(t, "task-api-go", body["service"])
+	process, ok := body["process"].(map[string]any)
+	require.True(t, ok)
+	for _, key := range []string{"owner", "hostname", "pid", "uptime", "go_version"} {
+		assert.Contains(t, process, key)
+	}
+}
