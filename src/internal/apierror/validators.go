@@ -45,6 +45,12 @@ var (
 	}
 )
 
+// StatusMessage returns the field message for an invalid task status.
+func StatusMessage() string { return "must be one of: " + strings.Join(statusValues, ", ") }
+
+// PriorityMessage returns the field message for an invalid task priority.
+func PriorityMessage() string { return "must be one of: " + strings.Join(priorityValues, ", ") }
+
 // enumValidator builds a validator.Func that accepts only strings for which
 // valid returns true. Empty values are rejected, so combine with omitempty for
 // optional fields.
@@ -137,9 +143,9 @@ func fieldMessage(fe validator.FieldError) string {
 			return fmt.Sprintf("must be at most %s", fe.Param())
 		}
 	case TagTaskStatus:
-		return "must be one of: " + strings.Join(statusValues, ", ")
+		return StatusMessage()
 	case TagTaskPriority:
-		return "must be one of: " + strings.Join(priorityValues, ", ")
+		return PriorityMessage()
 	case TagSortOrder:
 		return "must be one of: " + strings.Join(sortOrderValues, ", ")
 	default:

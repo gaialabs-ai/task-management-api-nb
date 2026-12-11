@@ -150,7 +150,7 @@ func (s *TaskService) CreateTask(req models.CreateTaskRequest) (*models.Task, er
 	if !task.Priority.IsValid() {
 		return nil, apierror.Validation(
 			fmt.Sprintf("invalid priority: %s", task.Priority),
-			apierror.FieldError{Field: "priority", Message: "must be one of: low, medium, high, critical"},
+			apierror.FieldError{Field: "priority", Message: apierror.PriorityMessage()},
 		)
 	}
 
@@ -184,7 +184,7 @@ func (s *TaskService) UpdateTask(id string, req models.UpdateTaskRequest) (*mode
 		if !req.Status.IsValid() {
 			return nil, apierror.Validation(
 				fmt.Sprintf("invalid status: %s", *req.Status),
-				apierror.FieldError{Field: "status", Message: "must be one of: pending, in_progress, completed, cancelled, on_hold"},
+				apierror.FieldError{Field: "status", Message: apierror.StatusMessage()},
 			)
 		}
 		task.Status = *req.Status
@@ -199,7 +199,7 @@ func (s *TaskService) UpdateTask(id string, req models.UpdateTaskRequest) (*mode
 		if !req.Priority.IsValid() {
 			return nil, apierror.Validation(
 				fmt.Sprintf("invalid priority: %s", *req.Priority),
-				apierror.FieldError{Field: "priority", Message: "must be one of: low, medium, high, critical"},
+				apierror.FieldError{Field: "priority", Message: apierror.PriorityMessage()},
 			)
 		}
 		task.Priority = *req.Priority
