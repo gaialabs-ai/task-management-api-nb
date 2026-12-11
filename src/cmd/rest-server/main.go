@@ -10,6 +10,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/cloudstreet-dev/REST-gRPC-in-33-Languages/code/go/internal/config"
 	"github.com/cloudstreet-dev/REST-gRPC-in-33-Languages/code/go/internal/services"
 	"github.com/cloudstreet-dev/REST-gRPC-in-33-Languages/code/go/rest/server"
 	"github.com/gin-gonic/gin"
@@ -17,13 +18,11 @@ import (
 
 func main() {
 	// Get port from environment or use default
-	port := os.Getenv("PORT")
-	if port == "" {
-		port = "8080"
-	}
+	cfg := config.Load()
+	port := cfg.Port
 
 	// Set Gin mode based on environment
-	if os.Getenv("GIN_MODE") == "" {
+	if cfg.GinMode == "" {
 		gin.SetMode(gin.DebugMode)
 	}
 
