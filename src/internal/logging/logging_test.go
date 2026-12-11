@@ -5,9 +5,12 @@ import (
 	"context"
 	"encoding/json"
 	"log/slog"
+	"net"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strings"
+	"syscall"
 	"testing"
 
 	"github.com/gin-gonic/gin"
@@ -37,6 +40,15 @@ func newEngine(logger *slog.Logger) *gin.Engine {
 	r.GET("/ok", func(c *gin.Context) { c.String(200, "ok") })
 	r.POST("/items/:id", func(c *gin.Context) { c.Status(http.StatusCreated) })
 	r.GET("/boom", func(c *gin.Context) { panic("kaboom") })
+	r.GET("/pipe", func(c *gin.Context) {
+		panic(&net.OpError{Op: "write", Err: &os.SyscallError{Syscall: "write", Err: syscall.EPIPE}})
+	})
+	r.GET("/abort", func(c *gin.Context) { panic(http.ErrAbortHandler) })
+	r.GET("/partial", func(c *gin.Context) {
+		c.String(200, "partial")
+		c.Writer.Flush()
+		panic("late")
+	})
 	r.GET("/ctx", func(c *gin.Context) {
 		c.String(200, RequestID(c.Request.Context())+"|"+c.GetString(GinRequestIDKey))
 	})
@@ -148,10 +160,11 @@ func TestAccessLog_Fields(t *testing.T) {
 	assert.Equal(t, "http request", l["msg"])
 	assert.Equal(t, "POST", l["method"])
 	assert.Equal(t, "/items/7", l["path"])
-	assert.Equal(t, "/items/:id", l["route"])
+	assert.NotContains(t, l, "route")
 	assert.EqualValues(t, 201, l["status"])
 	assert.Equal(t, "rid-1", l["request_id"])
-	assert.Equal(t, "10.1.2.3", l["client_ip"])
+	assert.NotContains(t, l, "client_ip")
+	assert.NotContains(t, buf.String(), "10.1.2.3")
 	assert.Contains(t, l, "latency")
 	assert.NotContains(t, buf.String(), "hunter2")
 	assert.NotContains(t, buf.String(), "password")
@@ -177,16 +190,7 @@ func TestRecovery_LogsPanicAndResponds500(t *testing.T) {
 	r.ServeHTTP(w, httptest.NewRequest("GET", "/boom", nil))
 
 	assert.Equal(t, http.StatusInternalServerError, w.Code)
-	var body struct {
-		Error struct {
-			Code    string `json:"code"`
-			Message string `json:"message"`
-		} `json:"error"`
-	}
-	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &body))
-	assert.Equal(t, "INTERNAL_ERROR", body.Error.Code)
-	assert.NotEmpty(t, body.Error.Message)
-	assert.NotContains(t, w.Body.String(), "kaboom", "panic detail must not leak to clients")
+	assert.Zero(t, w.Body.Len(), "response body must be empty like gin.Recovery()")
 
 	lines := parseLines(t, &buf)
 	require.Len(t, lines, 2)
@@ -197,4 +201,42 @@ func TestRecovery_LogsPanicAndResponds500(t *testing.T) {
 	assert.Equal(t, w.Header().Get(RequestIDHeader), lines[0]["request_id"])
 	assert.EqualValues(t, 500, lines[1]["status"])
 	assert.Equal(t, "ERROR", lines[1]["level"])
+}
+
+func TestRecovery_BrokenPipeLogsWarnWithoutStack(t *testing.T) {
+	var buf bytes.Buffer
+	r := newEngine(New(&buf, "info", "json"))
+
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, httptest.NewRequest("GET", "/pipe", nil))
+
+	assert.Zero(t, w.Body.Len())
+	lines := parseLines(t, &buf)
+	require.NotEmpty(t, lines)
+	assert.Equal(t, "panic recovered", lines[0]["msg"])
+	assert.Equal(t, "WARN", lines[0]["level"])
+	assert.NotContains(t, lines[0], "stack")
+}
+
+func TestRecovery_ReRaisesErrAbortHandler(t *testing.T) {
+	var buf bytes.Buffer
+	r := newEngine(New(&buf, "info", "json"))
+
+	w := httptest.NewRecorder()
+	assert.PanicsWithValue(t, http.ErrAbortHandler, func() {
+		r.ServeHTTP(w, httptest.NewRequest("GET", "/abort", nil))
+	})
+	assert.NotContains(t, buf.String(), "panic recovered")
+}
+
+func TestRecovery_PanicAfterResponseWritten(t *testing.T) {
+	var buf bytes.Buffer
+	r := newEngine(New(&buf, "info", "json"))
+
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, httptest.NewRequest("GET", "/partial", nil))
+
+	assert.Equal(t, http.StatusOK, w.Code)
+	assert.Equal(t, "partial", w.Body.String())
+	assert.Contains(t, buf.String(), "panic recovered")
 }
