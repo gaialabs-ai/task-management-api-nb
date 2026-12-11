@@ -66,6 +66,8 @@ func (h *Handler) RegisterRoutes(router *gin.Engine) {
 	// API v1 routes
 	v1 := router.Group("/api/v1")
 	{
+		v1.GET("/audit", h.listAudit)
+
 		tasks := v1.Group("/tasks")
 		{
 			tasks.GET("", h.listTasks)
@@ -77,6 +79,7 @@ func (h *Handler) RegisterRoutes(router *gin.Engine) {
 			tasks.PATCH("/:id/status", h.updateTaskStatus)
 			tasks.DELETE("/:id", h.deleteTask)
 
+			tasks.GET("/:id/audit", h.listTaskAudit)
 			tasks.GET("/:id/comments", h.listComments)
 			tasks.POST("/:id/comments", h.addComment)
 			tasks.DELETE("/:id/comments/:commentId", h.deleteComment)
@@ -201,7 +204,7 @@ func (h *Handler) createTask(c *gin.Context) {
 		return
 	}
 
-	task, err := h.taskService.CreateTask(req)
+	task, err := h.taskService.CreateTaskCtx(h.actorContext(c), req)
 	if err != nil {
 		c.JSON(http.StatusBadRequest, models.ErrorResponse{
 			Error: models.ErrorDetail{
@@ -232,7 +235,7 @@ func (h *Handler) updateTask(c *gin.Context) {
 		return
 	}
 
-	task, err := h.taskService.UpdateTask(id, req)
+	task, err := h.taskService.UpdateTaskCtx(h.actorContext(c), id, req)
 	if err != nil {
 		status := http.StatusInternalServerError
 		code := "INTERNAL_ERROR"
@@ -284,7 +287,7 @@ func (h *Handler) updateTaskStatus(c *gin.Context) {
 		return
 	}
 
-	task, err := h.taskService.UpdateTaskStatus(id, req.Status)
+	task, err := h.taskService.UpdateTaskStatusCtx(h.actorContext(c), id, req.Status)
 	if err != nil {
 		status := http.StatusInternalServerError
 		code := "INTERNAL_ERROR"
@@ -311,7 +314,7 @@ func (h *Handler) updateTaskStatus(c *gin.Context) {
 func (h *Handler) deleteTask(c *gin.Context) {
 	id := c.Param("id")
 
-	err := h.taskService.DeleteTask(id)
+	err := h.taskService.DeleteTaskCtx(h.actorContext(c), id)
 	if err != nil {
 		c.JSON(http.StatusNotFound, models.ErrorResponse{
 			Error: models.ErrorDetail{
