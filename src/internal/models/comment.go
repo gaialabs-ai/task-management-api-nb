@@ -22,6 +22,36 @@ type CreateCommentRequest struct {
 
 // ListCommentsResponse represents the response for listing comments on a task
 type ListCommentsResponse struct {
-	Comments []Comment `json:"comments"`
-	Total    int       `json:"total"`
+	Comments      []Comment `json:"comments"`
+	NextPageToken string    `json:"next_page_token,omitempty"`
+	Total         int       `json:"total"`
+}
+
+// CommentSortOrder represents the sort order for comment listing
+type CommentSortOrder string
+
+const (
+	CommentSortCreatedAtAsc  CommentSortOrder = "created_at_asc"
+	CommentSortCreatedAtDesc CommentSortOrder = "created_at_desc"
+	CommentSortAuthorAsc     CommentSortOrder = "author_asc"
+	CommentSortAuthorDesc    CommentSortOrder = "author_desc"
+)
+
+// IsValid reports whether the comment sort order is a known value
+func (o CommentSortOrder) IsValid() bool {
+	switch o {
+	case CommentSortCreatedAtAsc, CommentSortCreatedAtDesc,
+		CommentSortAuthorAsc, CommentSortAuthorDesc:
+		return true
+	default:
+		return false
+	}
+}
+
+// ListCommentsQuery holds the paging and sorting options for listing comments.
+// Handlers validate the raw query parameters and fill it in.
+type ListCommentsQuery struct {
+	PageSize  int
+	Offset    int
+	SortOrder CommentSortOrder
 }

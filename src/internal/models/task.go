@@ -35,6 +35,10 @@ const (
 	SortOrderDueDateDesc   SortOrder = "due_date_desc"
 	SortOrderPriorityAsc   SortOrder = "priority_asc"
 	SortOrderPriorityDesc  SortOrder = "priority_desc"
+	SortOrderTitleAsc      SortOrder = "title_asc"
+	SortOrderTitleDesc     SortOrder = "title_desc"
+	SortOrderUpdatedAtAsc  SortOrder = "updated_at_asc"
+	SortOrderUpdatedAtDesc SortOrder = "updated_at_desc"
 )
 
 // Task represents a task in the system
@@ -82,14 +86,19 @@ type UpdateTaskStatusRequest struct {
 // SearchTasksQuery represents query parameters for searching tasks
 type SearchTasksQuery struct {
 	Query    string `form:"q" binding:"required,min=1"`
-	PageSize int    `form:"page_size,default=20" binding:"min=1,max=100"`
+	PageSize  int    `form:"page_size,default=20" binding:"min=1,max=100"`
+	PageToken string `form:"page_token"`
+
+	// Offset is the decoded PageToken; set by the handler, never bound.
+	Offset int `form:"-"`
 }
 
 // SearchTasksResponse represents the response for searching tasks
 type SearchTasksResponse struct {
-	Tasks      []Task `json:"tasks"`
-	TotalCount int    `json:"total_count"`
-	Query      string `json:"query"`
+	Tasks         []Task `json:"tasks"`
+	NextPageToken string `json:"next_page_token,omitempty"`
+	TotalCount    int    `json:"total_count"`
+	Query         string `json:"query"`
 }
 
 // ListTasksQuery represents query parameters for listing tasks
@@ -100,6 +109,9 @@ type ListTasksQuery struct {
 	AssignedTo string     `form:"assigned_to"`
 	Tags       string     `form:"tags"`
 	SortOrder  SortOrder  `form:"sort_order" binding:"omitempty,sort_order"`
+
+	// Offset is the decoded PageToken; set by the handler, never bound.
+	Offset int `form:"-"`
 }
 
 // ListTasksResponse represents the response for listing tasks
@@ -158,7 +170,9 @@ func (o SortOrder) IsValid() bool {
 	switch o {
 	case SortOrderCreatedAtAsc, SortOrderCreatedAtDesc,
 		SortOrderDueDateAsc, SortOrderDueDateDesc,
-		SortOrderPriorityAsc, SortOrderPriorityDesc:
+		SortOrderPriorityAsc, SortOrderPriorityDesc,
+		SortOrderTitleAsc, SortOrderTitleDesc,
+		SortOrderUpdatedAtAsc, SortOrderUpdatedAtDesc:
 		return true
 	default:
 		return false
