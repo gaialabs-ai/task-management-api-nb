@@ -20,7 +20,6 @@ type CommentService struct {
 	logger      *slog.Logger
 }
 
-// NewCommentService creates a new comment service instance
 // CommentServiceOption configures a CommentService.
 type CommentServiceOption func(*CommentService)
 
@@ -34,6 +33,7 @@ func WithCommentLogger(l *slog.Logger) CommentServiceOption {
 	}
 }
 
+// NewCommentService creates a new comment service instance
 func NewCommentService(taskService *TaskService, opts ...CommentServiceOption) *CommentService {
 	s := &CommentService{
 		comments:    make(map[string][]*models.Comment),

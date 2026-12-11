@@ -21,7 +21,6 @@ type TaskService struct {
 	logger *slog.Logger
 }
 
-// NewTaskService creates a new task service instance
 // TaskServiceOption configures a TaskService.
 type TaskServiceOption func(*TaskService)
 
@@ -35,6 +34,7 @@ func WithLogger(l *slog.Logger) TaskServiceOption {
 	}
 }
 
+// NewTaskService creates a new task service instance
 func NewTaskService(opts ...TaskServiceOption) *TaskService {
 	s := &TaskService{
 		tasks:  make(map[string]*models.Task),
