@@ -57,7 +57,7 @@ type Task struct {
 type CreateTaskRequest struct {
 	Title       string       `json:"title" binding:"required,min=1,max=200"`
 	Description string       `json:"description"`
-	Priority    TaskPriority `json:"priority"`
+	Priority    TaskPriority `json:"priority" binding:"omitempty,task_priority"`
 	Tags        []string     `json:"tags"`
 	AssignedTo  *string      `json:"assigned_to,omitempty"`
 	DueDate     *time.Time   `json:"due_date,omitempty"`
@@ -67,8 +67,8 @@ type CreateTaskRequest struct {
 type UpdateTaskRequest struct {
 	Title       *string       `json:"title,omitempty" binding:"omitempty,min=1,max=200"`
 	Description *string       `json:"description,omitempty"`
-	Status      *TaskStatus   `json:"status,omitempty"`
-	Priority    *TaskPriority `json:"priority,omitempty"`
+	Status      *TaskStatus   `json:"status,omitempty" binding:"omitempty,task_status"`
+	Priority    *TaskPriority `json:"priority,omitempty" binding:"omitempty,task_priority"`
 	Tags        []string      `json:"tags,omitempty"`
 	AssignedTo  *string       `json:"assigned_to,omitempty"`
 	DueDate     *time.Time    `json:"due_date,omitempty"`
@@ -76,7 +76,7 @@ type UpdateTaskRequest struct {
 
 // UpdateTaskStatusRequest represents a request to update task status
 type UpdateTaskStatusRequest struct {
-	Status TaskStatus `json:"status" binding:"required"`
+	Status TaskStatus `json:"status" binding:"required,task_status"`
 }
 
 // SearchTasksQuery represents query parameters for searching tasks
@@ -96,10 +96,10 @@ type SearchTasksResponse struct {
 type ListTasksQuery struct {
 	PageSize   int        `form:"page_size,default=20" binding:"min=1,max=100"`
 	PageToken  string     `form:"page_token"`
-	Status     TaskStatus `form:"status"`
+	Status     TaskStatus `form:"status" binding:"omitempty,task_status"`
 	AssignedTo string     `form:"assigned_to"`
 	Tags       string     `form:"tags"`
-	SortOrder  SortOrder  `form:"sort_order"`
+	SortOrder  SortOrder  `form:"sort_order" binding:"omitempty,sort_order"`
 }
 
 // ListTasksResponse represents the response for listing tasks
@@ -114,18 +114,6 @@ type TaskStats struct {
 	Total      int                  `json:"total"`
 	ByStatus   map[TaskStatus]int   `json:"by_status"`
 	ByPriority map[TaskPriority]int `json:"by_priority"`
-}
-
-// ErrorResponse represents an error response
-type ErrorResponse struct {
-	Error ErrorDetail `json:"error"`
-}
-
-// ErrorDetail contains error details
-type ErrorDetail struct {
-	Code    string      `json:"code"`
-	Message string      `json:"message"`
-	Details interface{} `json:"details,omitempty"`
 }
 
 // Validate validates the task status
@@ -162,5 +150,17 @@ func (p TaskPriority) GetValue() int {
 		return 4
 	default:
 		return 2
+	}
+}
+
+// IsValid reports whether the sort order is a known value
+func (o SortOrder) IsValid() bool {
+	switch o {
+	case SortOrderCreatedAtAsc, SortOrderCreatedAtDesc,
+		SortOrderDueDateAsc, SortOrderDueDateDesc,
+		SortOrderPriorityAsc, SortOrderPriorityDesc:
+		return true
+	default:
+		return false
 	}
 }

@@ -158,16 +158,34 @@ curl -X DELETE http://localhost:8080/api/v1/tasks/{id}
 
 ## Error Response Format
 
+Every error (validation failures, unknown IDs, unknown routes, wrong methods,
+panics) uses the same JSON envelope. `details` is always present and is an
+empty array when there are no field-level details.
+
 ```json
 {
   "error": {
-    "code": "ERROR_CODE",
-    "message": "Human readable error message"
+    "code": "VALIDATION_ERROR",
+    "message": "request validation failed",
+    "details": [
+      { "field": "status", "message": "must be one of: pending, in_progress, completed, cancelled, on_hold" }
+    ]
   }
 }
 ```
 
-Common error codes:
-- `VALIDATION_ERROR` - Invalid input data
-- `NOT_FOUND` - Resource not found
-- `INTERNAL_ERROR` - Server error
+Error codes:
+- `VALIDATION_ERROR` (400) - Invalid input: bad enum values (`status`, `priority`, `sort_order`), missing/too long fields, malformed path UUIDs (`details[].field` is `id` or `commentId`)
+- `INVALID_JSON` (400) - Empty body, malformed JSON, or a JSON value of the wrong type
+- `NOT_FOUND` (404) - Unknown task/comment, or unknown route
+- `METHOD_NOT_ALLOWED` (405) - Known path, unsupported method
+- `INTERNAL_ERROR` (500) - Unexpected error or panic (internals are never leaked)
+
+Errors are produced by the typed `*apierror.Error` in `internal/apierror`; services return it
+directly and handlers render it with `apierror.Write`.
+
+## Testing
+
+```bash
+go test -race ./...
+```

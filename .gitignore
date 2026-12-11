@@ -1,0 +1,26 @@
+# Compiled binaries
+src/server
+src/bin/
+*.exe
+*.test
+*.out
+
+# Coverage
+coverage.txt
+coverage.html
+coverage.xml
+*.coverprofile
+cover.out
+
+# Vendor build artifacts
+src/vendor/
+
+# Environment files
+.env
+.env.*
+!.env.example
+
+# OS / editor
+.DS_Store
+.idea/
+.vscode/
