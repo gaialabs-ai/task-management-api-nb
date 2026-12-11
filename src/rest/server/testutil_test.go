@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/cloudstreet-dev/REST-gRPC-in-33-Languages/code/go/internal/health"
 	"github.com/cloudstreet-dev/REST-gRPC-in-33-Languages/code/go/internal/services"
 	"github.com/cloudstreet-dev/REST-gRPC-in-33-Languages/code/go/rest/server"
 	"github.com/gin-gonic/gin"
@@ -21,7 +22,9 @@ const unknownUUID = "00000000-0000-4000-8000-000000000000"
 func newTestRouter(t *testing.T) *gin.Engine {
 	t.Helper()
 	gin.SetMode(gin.TestMode)
-	return server.NewRouter(services.NewTaskService())
+	router := server.NewRouter(services.NewTaskService())
+	health.New().Register(router)
+	return router
 }
 
 // do performs a request against the router. body may be empty for no body.
