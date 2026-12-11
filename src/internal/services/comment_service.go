@@ -7,6 +7,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/cloudstreet-dev/REST-gRPC-in-33-Languages/code/go/internal/logging"
 	"github.com/cloudstreet-dev/REST-gRPC-in-33-Languages/code/go/internal/models"
 	"github.com/google/uuid"
 )
@@ -37,7 +38,7 @@ func NewCommentService(taskService *TaskService, opts ...CommentServiceOption) *
 	s := &CommentService{
 		comments:    make(map[string][]*models.Comment),
 		taskService: taskService,
-		logger:      discardLogger(),
+		logger:      logging.Discard(),
 	}
 	for _, opt := range opts {
 		opt(s)

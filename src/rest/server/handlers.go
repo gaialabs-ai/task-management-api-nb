@@ -3,7 +3,6 @@ package server
 import (
 	"context"
 	"fmt"
-	"io"
 	"log/slog"
 	"net/http"
 	"os"
@@ -31,7 +30,7 @@ func NewHandler(taskService *services.TaskService, opts ...HandlerOption) *Handl
 	h := &Handler{
 		taskService: taskService,
 		startedAt:   time.Now(),
-		logger:      slog.New(slog.NewTextHandler(io.Discard, nil)),
+		logger:      logging.Discard(),
 	}
 	for _, opt := range opts {
 		opt(h)

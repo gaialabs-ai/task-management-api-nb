@@ -2,7 +2,6 @@ package services
 
 import (
 	"fmt"
-	"io"
 	"log/slog"
 	"sort"
 	"strconv"
@@ -10,14 +9,15 @@ import (
 	"sync"
 	"time"
 
+	"github.com/cloudstreet-dev/REST-gRPC-in-33-Languages/code/go/internal/logging"
 	"github.com/cloudstreet-dev/REST-gRPC-in-33-Languages/code/go/internal/models"
 	"github.com/google/uuid"
 )
 
 // TaskService provides task management operations
 type TaskService struct {
-	mu    sync.RWMutex
-	tasks map[string]*models.Task
+	mu     sync.RWMutex
+	tasks  map[string]*models.Task
 	logger *slog.Logger
 }
 
@@ -35,15 +35,10 @@ func WithLogger(l *slog.Logger) TaskServiceOption {
 	}
 }
 
-// discardLogger returns a logger that drops all records.
-func discardLogger() *slog.Logger {
-	return slog.New(slog.NewTextHandler(io.Discard, nil))
-}
-
 func NewTaskService(opts ...TaskServiceOption) *TaskService {
 	s := &TaskService{
 		tasks:  make(map[string]*models.Task),
-		logger: discardLogger(),
+		logger: logging.Discard(),
 	}
 	for _, opt := range opts {
 		opt(s)
@@ -207,7 +202,7 @@ func (s *TaskService) UpdateTask(id string, req models.UpdateTaskRequest) (*mode
 			return nil, fmt.Errorf("invalid status: %s", *req.Status)
 		}
 		task.Status = *req.Status
-		
+
 		// Set completed time if status changes to completed
 		if task.Status == models.TaskStatusCompleted && task.CompletedAt == nil {
 			now := time.Now()
