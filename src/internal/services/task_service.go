@@ -8,6 +8,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/cloudstreet-dev/REST-gRPC-in-33-Languages/code/go/internal/apierror"
 	"github.com/cloudstreet-dev/REST-gRPC-in-33-Languages/code/go/internal/models"
 	"github.com/google/uuid"
 )
@@ -114,7 +115,7 @@ func (s *TaskService) GetTask(id string) (*models.Task, error) {
 
 	task, exists := s.tasks[id]
 	if !exists {
-		return nil, fmt.Errorf("task with ID %s not found", id)
+		return nil, taskNotFound(id)
 	}
 
 	return task, nil
@@ -147,7 +148,10 @@ func (s *TaskService) CreateTask(req models.CreateTaskRequest) (*models.Task, er
 
 	// Validate priority
 	if !task.Priority.IsValid() {
-		return nil, fmt.Errorf("invalid priority: %s", task.Priority)
+		return nil, apierror.Validation(
+			fmt.Sprintf("invalid priority: %s", task.Priority),
+			apierror.FieldError{Field: "priority", Message: apierror.PriorityMessage()},
+		)
 	}
 
 	// Initialize empty tags slice if nil
@@ -166,7 +170,7 @@ func (s *TaskService) UpdateTask(id string, req models.UpdateTaskRequest) (*mode
 
 	task, exists := s.tasks[id]
 	if !exists {
-		return nil, fmt.Errorf("task with ID %s not found", id)
+		return nil, taskNotFound(id)
 	}
 
 	// Update fields if provided
@@ -178,7 +182,10 @@ func (s *TaskService) UpdateTask(id string, req models.UpdateTaskRequest) (*mode
 	}
 	if req.Status != nil {
 		if !req.Status.IsValid() {
-			return nil, fmt.Errorf("invalid status: %s", *req.Status)
+			return nil, apierror.Validation(
+				fmt.Sprintf("invalid status: %s", *req.Status),
+				apierror.FieldError{Field: "status", Message: apierror.StatusMessage()},
+			)
 		}
 		task.Status = *req.Status
 		
@@ -190,7 +197,10 @@ func (s *TaskService) UpdateTask(id string, req models.UpdateTaskRequest) (*mode
 	}
 	if req.Priority != nil {
 		if !req.Priority.IsValid() {
-			return nil, fmt.Errorf("invalid priority: %s", *req.Priority)
+			return nil, apierror.Validation(
+				fmt.Sprintf("invalid priority: %s", *req.Priority),
+				apierror.FieldError{Field: "priority", Message: apierror.PriorityMessage()},
+			)
 		}
 		task.Priority = *req.Priority
 	}
@@ -310,7 +320,7 @@ func (s *TaskService) DeleteTask(id string) error {
 	defer s.mu.Unlock()
 
 	if _, exists := s.tasks[id]; !exists {
-		return fmt.Errorf("task with ID %s not found", id)
+		return taskNotFound(id)
 	}
 
 	delete(s.tasks, id)
@@ -403,4 +413,9 @@ func (s *TaskService) sortTasks(tasks []*models.Task, order models.SortOrder) {
 			return tasks[i].Priority.GetValue() > tasks[j].Priority.GetValue()
 		})
 	}
+}
+
+// taskNotFound builds the error returned when a task ID does not exist.
+func taskNotFound(id string) *apierror.Error {
+	return apierror.NotFound(fmt.Sprintf("task with ID %s not found", id))
 }

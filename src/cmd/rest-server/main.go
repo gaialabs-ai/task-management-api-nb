@@ -27,20 +27,11 @@ func main() {
 		gin.SetMode(gin.DebugMode)
 	}
 
-	// Create Gin router
-	router := gin.New()
-	
-	// Add middleware
-	router.Use(gin.Logger())
-	router.Use(gin.Recovery())
-	router.Use(corsMiddleware())
-
 	// Initialize services
 	taskService := services.NewTaskService()
 
-	// Initialize handlers
-	handler := server.NewHandler(taskService)
-	handler.RegisterRoutes(router)
+	// Create Gin router with logging, CORS, JSON error handling and routes
+	router := server.NewRouter(taskService, gin.Logger(), corsMiddleware())
 
 	// Create HTTP server
 	srv := &http.Server{
