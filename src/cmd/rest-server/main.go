@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"log/slog"
+	"net"
 	"net/http"
 	"os"
 	"os/signal"
@@ -52,9 +53,15 @@ func main() {
 	// Start server in a goroutine
 	go func() {
 		logger.Info("server starting", "addr", srv.Addr, "port", port)
+
+		ln, err := net.Listen("tcp", srv.Addr)
+		if err != nil {
+			logger.Error("failed to start server", "error", err)
+			os.Exit(1)
+		}
 		checker.SetReady(true)
 
-		if err := srv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
+		if err := srv.Serve(ln); err != nil && err != http.ErrServerClosed {
 			logger.Error("failed to start server", "error", err)
 			os.Exit(1)
 		}
