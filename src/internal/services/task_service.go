@@ -414,6 +414,7 @@ func (s *TaskService) sortTasks(tasks []*models.Task, order models.SortOrder) {
 		})
 	}
 }
+
 // taskNotFound builds the error returned when a task ID does not exist.
 func taskNotFound(id string) *apierror.Error {
 	return apierror.NotFound(fmt.Sprintf("task with ID %s not found", id))
