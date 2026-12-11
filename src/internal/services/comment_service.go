@@ -9,6 +9,7 @@ import (
 
 	"github.com/cloudstreet-dev/REST-gRPC-in-33-Languages/code/go/internal/logging"
 	"github.com/cloudstreet-dev/REST-gRPC-in-33-Languages/code/go/internal/models"
+	"github.com/cloudstreet-dev/REST-gRPC-in-33-Languages/code/go/internal/pagination"
 	"github.com/google/uuid"
 )
 
@@ -46,8 +47,9 @@ func NewCommentService(taskService *TaskService, opts ...CommentServiceOption) *
 	return s
 }
 
-// ListComments returns all comments for a task, sorted by creation time
-func (s *CommentService) ListComments(taskID string) (*models.ListCommentsResponse, error) {
+// ListComments returns a filtered, paginated page of comments for a task,
+// sorted by creation time (ties broken by ID). Total counts all matches.
+func (s *CommentService) ListComments(taskID string, query models.ListCommentsQuery) (*models.ListCommentsResponse, error) {
 	if _, err := s.taskService.GetTask(taskID); err != nil {
 		return nil, fmt.Errorf("task with ID %s not found", taskID)
 	}
@@ -58,16 +60,30 @@ func (s *CommentService) ListComments(taskID string) (*models.ListCommentsRespon
 	comments := s.comments[taskID]
 	result := make([]models.Comment, 0, len(comments))
 	for _, c := range comments {
-		result = append(result, *c)
+		if query.Filter.Matches(c) {
+			result = append(result, *c)
+		}
 	}
 
-	sort.Slice(result, func(i, j int) bool {
-		return result[i].CreatedAt.Before(result[j].CreatedAt)
+	sort.SliceStable(result, func(i, j int) bool {
+		if !result[i].CreatedAt.Equal(result[j].CreatedAt) {
+			return result[i].CreatedAt.Before(result[j].CreatedAt)
+		}
+		return result[i].ID < result[j].ID
 	})
 
+	page, next, err := pagination.Paginate(result, query.PageSize, query.PageToken)
+	if err != nil {
+		return nil, err
+	}
+	if page == nil {
+		page = []models.Comment{}
+	}
+
 	return &models.ListCommentsResponse{
-		Comments: result,
-		Total:    len(result),
+		Comments:      page,
+		Total:         len(result),
+		NextPageToken: next,
 	}, nil
 }
 

@@ -210,7 +210,6 @@ func TestListTasks_Params(t *testing.T) {
 		{name: "page_size=100 ok", query: "?page_size=100", wantTotal: 5},
 		{name: "page_token advances", query: "?page_size=2&page_token=2", wantTotal: 5, wantNext: "4"},
 		{name: "last page", query: "?page_size=2&page_token=4", wantTotal: 5},
-		{name: "non-numeric page_token treated as 0", query: "?page_size=2&page_token=abc", wantTotal: 5, wantNext: "2"},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {

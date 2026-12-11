@@ -2,6 +2,7 @@ package server
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"net/http"
@@ -13,6 +14,7 @@ import (
 
 	"github.com/cloudstreet-dev/REST-gRPC-in-33-Languages/code/go/internal/logging"
 	"github.com/cloudstreet-dev/REST-gRPC-in-33-Languages/code/go/internal/models"
+	"github.com/cloudstreet-dev/REST-gRPC-in-33-Languages/code/go/internal/pagination"
 	"github.com/cloudstreet-dev/REST-gRPC-in-33-Languages/code/go/internal/services"
 	"github.com/gin-gonic/gin"
 )
@@ -111,6 +113,16 @@ func (h *Handler) healthCheck(c *gin.Context) {
 	})
 }
 
+// validationError writes a 400 VALIDATION_ERROR response.
+func validationError(c *gin.Context, err error) {
+	c.JSON(http.StatusBadRequest, models.ErrorResponse{
+		Error: models.ErrorDetail{
+			Code:    "VALIDATION_ERROR",
+			Message: err.Error(),
+		},
+	})
+}
+
 // listTasks handles GET /tasks
 func (h *Handler) listTasks(c *gin.Context) {
 	var query models.ListTasksQuery
@@ -124,13 +136,19 @@ func (h *Handler) listTasks(c *gin.Context) {
 		return
 	}
 
-	// Set default page size if not provided
-	if query.PageSize == 0 {
-		query.PageSize = 20
+	filter, err := query.TaskFilterParams.Parse()
+	if err != nil {
+		validationError(c, err)
+		return
 	}
+	query.Filter = filter
 
 	response, err := h.taskService.ListTasks(query)
 	if err != nil {
+		if errors.Is(err, pagination.ErrInvalidToken) {
+			validationError(c, err)
+			return
+		}
 		c.JSON(http.StatusInternalServerError, models.ErrorResponse{
 			Error: models.ErrorDetail{
 				Code:    "INTERNAL_ERROR",
@@ -156,11 +174,18 @@ func (h *Handler) searchTasks(c *gin.Context) {
 		return
 	}
 
-	if query.PageSize == 0 {
-		query.PageSize = 20
+	filter, err := query.TaskFilterParams.Parse()
+	if err != nil {
+		validationError(c, err)
+		return
 	}
+	query.Filter = filter
 
-	response := h.taskService.SearchTasks(query)
+	response, err := h.taskService.SearchTasks(query)
+	if err != nil {
+		validationError(c, err)
+		return
+	}
 	c.JSON(http.StatusOK, response)
 }
 
@@ -330,8 +355,24 @@ func (h *Handler) deleteTask(c *gin.Context) {
 func (h *Handler) listComments(c *gin.Context) {
 	taskID := c.Param("id")
 
-	response, err := h.commentService.ListComments(taskID)
+	var query models.ListCommentsQuery
+	if err := c.ShouldBindQuery(&query); err != nil {
+		validationError(c, err)
+		return
+	}
+	filter, err := query.CommentFilterParams.Parse()
 	if err != nil {
+		validationError(c, err)
+		return
+	}
+	query.Filter = filter
+
+	response, err := h.commentService.ListComments(taskID, query)
+	if err != nil {
+		if errors.Is(err, pagination.ErrInvalidToken) {
+			validationError(c, err)
+			return
+		}
 		c.JSON(http.StatusNotFound, models.ErrorResponse{
 			Error: models.ErrorDetail{
 				Code:    "NOT_FOUND",
