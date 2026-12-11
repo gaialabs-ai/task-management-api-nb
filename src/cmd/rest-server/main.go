@@ -2,20 +2,24 @@ package main
 
 import (
 	"context"
-	"fmt"
-	"log"
+	"log/slog"
 	"net/http"
 	"os"
 	"os/signal"
 	"syscall"
 	"time"
 
+	"github.com/cloudstreet-dev/REST-gRPC-in-33-Languages/code/go/internal/health"
+	"github.com/cloudstreet-dev/REST-gRPC-in-33-Languages/code/go/internal/middleware"
 	"github.com/cloudstreet-dev/REST-gRPC-in-33-Languages/code/go/internal/services"
 	"github.com/cloudstreet-dev/REST-gRPC-in-33-Languages/code/go/rest/server"
 	"github.com/gin-gonic/gin"
 )
 
 func main() {
+	logger := middleware.NewLogger()
+	slog.SetDefault(logger)
+
 	// Get port from environment or use default
 	port := os.Getenv("PORT")
 	if port == "" {
@@ -30,8 +34,14 @@ func main() {
 	// Initialize services
 	taskService := services.NewTaskService()
 
-	// Create Gin router with logging, CORS, JSON error handling and routes
-	router := server.NewRouter(taskService, gin.Logger(), corsMiddleware())
+	// Create Gin router with request ID, structured access logging, CORS,
+	// JSON error handling and routes
+	router := server.NewRouter(taskService, middleware.RequestID(), middleware.AccessLog(logger), corsMiddleware())
+
+	// Health probes; readiness is set once the server is listening and
+	// cleared when shutdown begins.
+	checker := health.New()
+	checker.Register(router)
 
 	// Create HTTP server
 	srv := &http.Server{
@@ -41,12 +51,12 @@ func main() {
 
 	// Start server in a goroutine
 	go func() {
-		fmt.Printf("REST API server starting on http://localhost:%s\n", port)
-		fmt.Printf("Health check: http://localhost:%s/health\n", port)
-		fmt.Printf("API endpoint: http://localhost:%s/api/v1/tasks\n", port)
-		
+		logger.Info("server starting", "addr", srv.Addr, "port", port)
+		checker.SetReady(true)
+
 		if err := srv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
-			log.Fatalf("Failed to start server: %v", err)
+			logger.Error("failed to start server", "error", err)
+			os.Exit(1)
 		}
 	}()
 
@@ -54,18 +64,20 @@ func main() {
 	quit := make(chan os.Signal, 1)
 	signal.Notify(quit, syscall.SIGINT, syscall.SIGTERM)
 	<-quit
-	
-	log.Println("Shutting down server...")
+
+	checker.SetReady(false)
+	logger.Info("shutting down server")
 
 	// Graceful shutdown with timeout
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	
 	if err := srv.Shutdown(ctx); err != nil {
-		log.Fatal("Server forced to shutdown:", err)
+		logger.Error("server forced to shutdown", "error", err)
+		os.Exit(1)
 	}
 
-	log.Println("Server shutdown complete")
+	logger.Info("server shutdown complete")
 }
 
 // corsMiddleware adds CORS headers to responses

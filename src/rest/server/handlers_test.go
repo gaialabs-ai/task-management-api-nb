@@ -460,3 +460,19 @@ func TestPanicRecovery(t *testing.T) {
 	rec = do(t, router, http.MethodGet, "/health", "")
 	assert.Equal(t, http.StatusOK, rec.Code)
 }
+
+// TestHealthCharacterization pins the /health fields that existed before the
+// health package replaced the handler. The former "process" object (owner,
+// hostname, pid, go_version) was intentionally removed.
+func TestHealthCharacterization(t *testing.T) {
+	router := newTestRouter(t)
+	rec := do(t, router, http.MethodGet, "/health", "")
+	require.Equal(t, http.StatusOK, rec.Code)
+	body := decodeMap(t, rec)
+	for _, key := range []string{"status", "timestamp", "service", "version"} {
+		assert.Contains(t, body, key)
+	}
+	assert.Equal(t, "task-api-go", body["service"])
+	assert.Equal(t, "1.1.0", body["version"])
+	assert.NotContains(t, body, "process")
+}
