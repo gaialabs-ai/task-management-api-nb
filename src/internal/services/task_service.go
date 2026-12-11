@@ -115,7 +115,7 @@ func (s *TaskService) GetTask(id string) (*models.Task, error) {
 
 	task, exists := s.tasks[id]
 	if !exists {
-		return nil, apierror.NotFound(fmt.Sprintf("task with ID %s not found", id))
+		return nil, taskNotFound(id)
 	}
 
 	return task, nil
@@ -170,7 +170,7 @@ func (s *TaskService) UpdateTask(id string, req models.UpdateTaskRequest) (*mode
 
 	task, exists := s.tasks[id]
 	if !exists {
-		return nil, apierror.NotFound(fmt.Sprintf("task with ID %s not found", id))
+		return nil, taskNotFound(id)
 	}
 
 	// Update fields if provided
@@ -320,7 +320,7 @@ func (s *TaskService) DeleteTask(id string) error {
 	defer s.mu.Unlock()
 
 	if _, exists := s.tasks[id]; !exists {
-		return apierror.NotFound(fmt.Sprintf("task with ID %s not found", id))
+		return taskNotFound(id)
 	}
 
 	delete(s.tasks, id)
@@ -413,4 +413,8 @@ func (s *TaskService) sortTasks(tasks []*models.Task, order models.SortOrder) {
 			return tasks[i].Priority.GetValue() > tasks[j].Priority.GetValue()
 		})
 	}
+}
+// taskNotFound builds the error returned when a task ID does not exist.
+func taskNotFound(id string) *apierror.Error {
+	return apierror.NotFound(fmt.Sprintf("task with ID %s not found", id))
 }
