@@ -1,6 +1,7 @@
 package server
 
 import (
+	"errors"
 	"net/http"
 	"os"
 	"os/user"
@@ -110,7 +111,7 @@ func validatePathUUIDs() gin.HandlerFunc {
 // listTasks handles GET /tasks
 func (h *Handler) listTasks(c *gin.Context) {
 	if _, err := pagination.ParsePageSize(c.Query("page_size")); err != nil {
-		pagination.WriteError(c, err)
+		writePaginationError(c, err)
 		return
 	}
 
@@ -122,7 +123,7 @@ func (h *Handler) listTasks(c *gin.Context) {
 
 	offset, err := pagination.DecodePageToken(query.PageToken)
 	if err != nil {
-		pagination.WriteError(c, err)
+		writePaginationError(c, err)
 		return
 	}
 	query.Offset = offset
@@ -139,7 +140,7 @@ func (h *Handler) listTasks(c *gin.Context) {
 // searchTasks handles GET /tasks/search?q=<query>
 func (h *Handler) searchTasks(c *gin.Context) {
 	if _, err := pagination.ParsePageSize(c.Query("page_size")); err != nil {
-		pagination.WriteError(c, err)
+		writePaginationError(c, err)
 		return
 	}
 
@@ -154,7 +155,7 @@ func (h *Handler) searchTasks(c *gin.Context) {
 
 	offset, err := pagination.DecodePageToken(query.PageToken)
 	if err != nil {
-		pagination.WriteError(c, err)
+		writePaginationError(c, err)
 		return
 	}
 	query.Offset = offset
@@ -250,21 +251,26 @@ func (h *Handler) deleteTask(c *gin.Context) {
 func (h *Handler) listComments(c *gin.Context) {
 	taskID := c.Param("id")
 
-	pageSize, err := pagination.ParsePageSize(c.Query("page_size"))
-	if err != nil {
-		pagination.WriteError(c, err)
-		return
+	// page_size is optional here: when omitted, all comments are returned
+	// (pageSize 0), matching the pre-pagination behavior.
+	pageSize := 0
+	if c.Query("page_size") != "" {
+		var err error
+		if pageSize, err = pagination.ParsePageSize(c.Query("page_size")); err != nil {
+			writePaginationError(c, err)
+			return
+		}
 	}
 	offset, err := pagination.DecodePageToken(c.Query("page_token"))
 	if err != nil {
-		pagination.WriteError(c, err)
+		writePaginationError(c, err)
 		return
 	}
 	sortOrder := models.CommentSortOrder(c.Query("sort_order"))
 	if c.Query("sort_order") == "" {
 		sortOrder = models.CommentSortCreatedAtAsc
 	} else if !sortOrder.IsValid() {
-		pagination.WriteError(c, &pagination.Error{
+		writePaginationError(c, &pagination.Error{
 			Field:   "sort_order",
 			Message: "must be one of: created_at_asc, created_at_desc, author_asc, author_desc",
 		})
@@ -313,4 +319,15 @@ func (h *Handler) deleteComment(c *gin.Context) {
 	}
 
 	c.Status(http.StatusNoContent)
+}
+
+// writePaginationError renders a pagination validation failure through the
+// shared apierror writer.
+func writePaginationError(c *gin.Context, err error) {
+	field, msg := "", err.Error()
+	var pe *pagination.Error
+	if errors.As(err, &pe) {
+		field, msg = pe.Field, pe.Message
+	}
+	apierror.Write(c, apierror.Validation("query parameter validation failed", apierror.FieldError{Field: field, Message: msg}))
 }

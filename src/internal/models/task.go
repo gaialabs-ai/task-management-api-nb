@@ -85,7 +85,7 @@ type UpdateTaskStatusRequest struct {
 
 // SearchTasksQuery represents query parameters for searching tasks
 type SearchTasksQuery struct {
-	Query    string `form:"q" binding:"required,min=1"`
+	Query     string `form:"q" binding:"required,min=1"`
 	PageSize  int    `form:"page_size,default=20" binding:"min=1,max=100"`
 	PageToken string `form:"page_token"`
 

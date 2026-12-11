@@ -288,3 +288,20 @@ func TestListCommentsInvalidParams(t *testing.T) {
 	rec := do(t, router, http.MethodGet, "/api/v1/tasks/"+unknownUUID+"/comments?page_size=2", "")
 	assert.Equal(t, http.StatusNotFound, rec.Code)
 }
+
+func TestListCommentsUnpagedByDefault(t *testing.T) {
+	router := newTestRouter(t)
+	id := sampleTaskID(t, router)
+	authors := make([]string, 25)
+	for i := range authors {
+		authors[i] = fmt.Sprintf("author%02d", i)
+	}
+	addComments(t, router, id, authors)
+
+	rec := do(t, router, http.MethodGet, "/api/v1/tasks/"+id+"/comments", "")
+	require.Equal(t, http.StatusOK, rec.Code)
+	body := decodeMap(t, rec)
+	assert.EqualValues(t, 25, body["total"])
+	assert.Len(t, commentAuthors(t, body), 25)
+	assert.NotContains(t, body, "next_page_token")
+}

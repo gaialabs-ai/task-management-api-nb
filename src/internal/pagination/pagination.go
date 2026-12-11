@@ -9,12 +9,9 @@ package pagination
 import (
 	"encoding/base64"
 	"fmt"
-	"net/http"
 	"sort"
 	"strconv"
 	"strings"
-
-	"github.com/gin-gonic/gin"
 )
 
 const (
@@ -55,14 +52,21 @@ func ParsePageSize(raw string) (int, error) {
 	return n, nil
 }
 
+// NormalizePageSize applies the default to non-positive sizes and caps larger
+// ones at MaxPageSize.
+func NormalizePageSize(n int) int {
+	if n <= 0 {
+		return DefaultPageSize
+	}
+	if n > MaxPageSize {
+		return MaxPageSize
+	}
+	return n
+}
+
 // EncodePageToken returns the token for the given offset.
 func EncodePageToken(offset int) string {
 	return strconv.Itoa(offset)
-}
-
-// EncodeOpaquePageToken returns the opaque base64url form of the offset token.
-func EncodeOpaquePageToken(offset int) string {
-	return base64.RawURLEncoding.EncodeToString([]byte(tokenPrefix + strconv.Itoa(offset)))
 }
 
 // DecodePageToken returns the offset encoded in token. An empty token means
@@ -145,20 +149,4 @@ func SortWithID[T any](items []T, cmp func(a, b T) int, id func(T) string) {
 // Reverse wraps cmp so the primary ordering is descending.
 func Reverse[T any](cmp func(a, b T) int) func(a, b T) int {
 	return func(a, b T) int { return -cmp(a, b) }
-}
-
-// WriteError renders a pagination/sort validation failure as a 400 response
-// using the API's JSON error envelope.
-func WriteError(c *gin.Context, err error) {
-	field, msg := "", err.Error()
-	if pe, ok := err.(*Error); ok {
-		field, msg = pe.Field, pe.Message
-	}
-	c.AbortWithStatusJSON(http.StatusBadRequest, gin.H{
-		"error": gin.H{
-			"code":    "VALIDATION_ERROR",
-			"message": "query parameter validation failed",
-			"details": []gin.H{{"field": field, "message": msg}},
-		},
-	})
 }

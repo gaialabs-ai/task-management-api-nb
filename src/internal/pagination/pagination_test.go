@@ -2,6 +2,7 @@ package pagination_test
 
 import (
 	"encoding/base64"
+	"strconv"
 	"testing"
 
 	"github.com/cloudstreet-dev/REST-gRPC-in-33-Languages/code/go/internal/pagination"
@@ -45,7 +46,7 @@ func TestPageTokenRoundTripAndLegacy(t *testing.T) {
 		require.NoError(t, err)
 		assert.Equal(t, offset, got)
 
-		got, err = pagination.DecodePageToken(pagination.EncodeOpaquePageToken(offset))
+		got, err = pagination.DecodePageToken(base64.RawURLEncoding.EncodeToString([]byte("offset:"+strconv.Itoa(offset))))
 		require.NoError(t, err)
 		assert.Equal(t, offset, got)
 	}

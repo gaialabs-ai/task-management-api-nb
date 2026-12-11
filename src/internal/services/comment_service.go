@@ -56,9 +56,11 @@ func (s *CommentService) ListComments(taskID string, query models.ListCommentsQu
 	}
 	pagination.SortWithID(result, cmp, func(c models.Comment) string { return c.ID })
 
-	pageSize := query.PageSize
-	if pageSize <= 0 {
-		pageSize = pagination.DefaultPageSize
+	// Without an explicit page_size all comments are returned, as before
+	// pagination was introduced.
+	pageSize := len(result)
+	if query.PageSize > 0 {
+		pageSize = pagination.NormalizePageSize(query.PageSize)
 	}
 	page, next := pagination.Slice(result, query.Offset, pageSize)
 

@@ -68,13 +68,7 @@ func (s *TaskService) ListTasks(query models.ListTasksQuery) (*models.ListTasksR
 
 	// Apply pagination
 	totalCount := len(tasks)
-	pageSize := query.PageSize
-	if pageSize <= 0 {
-		pageSize = pagination.DefaultPageSize
-	}
-	if pageSize > pagination.MaxPageSize {
-		pageSize = pagination.MaxPageSize
-	}
+	pageSize := pagination.NormalizePageSize(query.PageSize)
 
 	page, nextPageToken := pagination.Slice(tasks, query.Offset, pageSize)
 
@@ -277,16 +271,10 @@ func (s *TaskService) SearchTasks(query models.SearchTasksQuery) *models.SearchT
 		if a.score != b.score {
 			return b.score - a.score
 		}
-		return a.task.CreatedAt.Compare(b.task.CreatedAt)
+		return compareCreatedAt(a.task, b.task)
 	}, func(m scored) string { return m.task.ID })
 
-	limit := query.PageSize
-	if limit <= 0 {
-		limit = pagination.DefaultPageSize
-	}
-	if limit > pagination.MaxPageSize {
-		limit = pagination.MaxPageSize
-	}
+	limit := pagination.NormalizePageSize(query.PageSize)
 
 	page, next := pagination.Slice(matches, query.Offset, limit)
 	tasks := make([]models.Task, 0, len(page))
@@ -382,9 +370,9 @@ func (s *TaskService) sortTasks(tasks []*models.Task, order models.SortOrder) {
 	case models.SortOrderTitleDesc:
 		cmp = pagination.Reverse(compareTitle)
 	case models.SortOrderUpdatedAtAsc:
-		cmp = func(a, b *models.Task) int { return a.UpdatedAt.Compare(b.UpdatedAt) }
+		cmp = compareUpdatedAt
 	case models.SortOrderUpdatedAtDesc:
-		cmp = pagination.Reverse(func(a, b *models.Task) int { return a.UpdatedAt.Compare(b.UpdatedAt) })
+		cmp = pagination.Reverse(compareUpdatedAt)
 	default:
 		cmp = compareCreatedAt
 	}
@@ -392,6 +380,8 @@ func (s *TaskService) sortTasks(tasks []*models.Task, order models.SortOrder) {
 }
 
 func compareCreatedAt(a, b *models.Task) int { return a.CreatedAt.Compare(b.CreatedAt) }
+
+func compareUpdatedAt(a, b *models.Task) int { return a.UpdatedAt.Compare(b.UpdatedAt) }
 
 func comparePriority(a, b *models.Task) int { return a.Priority.GetValue() - b.Priority.GetValue() }
 
