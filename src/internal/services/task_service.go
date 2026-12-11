@@ -2,14 +2,13 @@ package services
 
 import (
 	"fmt"
-	"sort"
-	"strconv"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/cloudstreet-dev/REST-gRPC-in-33-Languages/code/go/internal/apierror"
 	"github.com/cloudstreet-dev/REST-gRPC-in-33-Languages/code/go/internal/models"
+	"github.com/cloudstreet-dev/REST-gRPC-in-33-Languages/code/go/internal/pagination"
 	"github.com/google/uuid"
 )
 
@@ -64,41 +63,24 @@ func (s *TaskService) ListTasks(query models.ListTasksQuery) (*models.ListTasksR
 	// Apply filters
 	tasks = s.filterTasks(tasks, query)
 
-	// Apply sorting
+	// Apply sorting (deterministic: ties broken by ID)
 	s.sortTasks(tasks, query.SortOrder)
 
 	// Apply pagination
 	totalCount := len(tasks)
 	pageSize := query.PageSize
 	if pageSize <= 0 {
-		pageSize = 20
+		pageSize = pagination.DefaultPageSize
 	}
-	if pageSize > 100 {
-		pageSize = 100
-	}
-
-	startIndex := 0
-	if query.PageToken != "" {
-		if idx, err := strconv.Atoi(query.PageToken); err == nil {
-			startIndex = idx
-		}
+	if pageSize > pagination.MaxPageSize {
+		pageSize = pagination.MaxPageSize
 	}
 
-	endIndex := startIndex + pageSize
-	if endIndex > totalCount {
-		endIndex = totalCount
-	}
+	page, nextPageToken := pagination.Slice(tasks, query.Offset, pageSize)
 
 	var paginatedTasks []models.Task
-	if startIndex < totalCount {
-		for _, task := range tasks[startIndex:endIndex] {
-			paginatedTasks = append(paginatedTasks, *task)
-		}
-	}
-
-	var nextPageToken string
-	if endIndex < totalCount {
-		nextPageToken = strconv.Itoa(endIndex)
+	for _, task := range page {
+		paginatedTasks = append(paginatedTasks, *task)
 	}
 
 	return &models.ListTasksResponse{
@@ -290,27 +272,33 @@ func (s *TaskService) SearchTasks(query models.SearchTasksQuery) *models.SearchT
 		}
 	}
 
-	sort.Slice(matches, func(i, j int) bool {
-		return matches[i].score > matches[j].score
-	})
+	// Relevance first, then oldest first, then ID, so paging is stable.
+	pagination.SortWithID(matches, func(a, b scored) int {
+		if a.score != b.score {
+			return b.score - a.score
+		}
+		return a.task.CreatedAt.Compare(b.task.CreatedAt)
+	}, func(m scored) string { return m.task.ID })
 
 	limit := query.PageSize
 	if limit <= 0 {
-		limit = 20
+		limit = pagination.DefaultPageSize
 	}
-	if limit > len(matches) {
-		limit = len(matches)
+	if limit > pagination.MaxPageSize {
+		limit = pagination.MaxPageSize
 	}
 
-	tasks := make([]models.Task, 0, limit)
-	for _, m := range matches[:limit] {
+	page, next := pagination.Slice(matches, query.Offset, limit)
+	tasks := make([]models.Task, 0, len(page))
+	for _, m := range page {
 		tasks = append(tasks, *m.task)
 	}
 
 	return &models.SearchTasksResponse{
-		Tasks:      tasks,
-		TotalCount: len(matches),
-		Query:      query.Query,
+		Tasks:         tasks,
+		NextPageToken: next,
+		TotalCount:    len(matches),
+		Query:         query.Query,
 	}
 }
 
@@ -373,46 +361,59 @@ func (s *TaskService) filterTasks(tasks []*models.Task, query models.ListTasksQu
 	return filtered
 }
 
-// sortTasks sorts tasks based on the specified order
+// sortTasks sorts tasks based on the specified order. Ties (and the default,
+// unspecified order, which is created_at_asc) are broken by ID so the result
+// is deterministic despite the backing map.
 func (s *TaskService) sortTasks(tasks []*models.Task, order models.SortOrder) {
+	var cmp func(a, b *models.Task) int
 	switch order {
-	case models.SortOrderCreatedAtAsc:
-		sort.Slice(tasks, func(i, j int) bool {
-			return tasks[i].CreatedAt.Before(tasks[j].CreatedAt)
-		})
 	case models.SortOrderCreatedAtDesc:
-		sort.Slice(tasks, func(i, j int) bool {
-			return tasks[i].CreatedAt.After(tasks[j].CreatedAt)
-		})
+		cmp = pagination.Reverse(compareCreatedAt)
 	case models.SortOrderDueDateAsc:
-		sort.Slice(tasks, func(i, j int) bool {
-			if tasks[i].DueDate == nil {
-				return false
-			}
-			if tasks[j].DueDate == nil {
-				return true
-			}
-			return tasks[i].DueDate.Before(*tasks[j].DueDate)
-		})
+		cmp = func(a, b *models.Task) int { return compareDueDate(a, b, false) }
 	case models.SortOrderDueDateDesc:
-		sort.Slice(tasks, func(i, j int) bool {
-			if tasks[i].DueDate == nil {
-				return false
-			}
-			if tasks[j].DueDate == nil {
-				return true
-			}
-			return tasks[i].DueDate.After(*tasks[j].DueDate)
-		})
+		cmp = func(a, b *models.Task) int { return compareDueDate(a, b, true) }
 	case models.SortOrderPriorityAsc:
-		sort.Slice(tasks, func(i, j int) bool {
-			return tasks[i].Priority.GetValue() < tasks[j].Priority.GetValue()
-		})
+		cmp = comparePriority
 	case models.SortOrderPriorityDesc:
-		sort.Slice(tasks, func(i, j int) bool {
-			return tasks[i].Priority.GetValue() > tasks[j].Priority.GetValue()
-		})
+		cmp = pagination.Reverse(comparePriority)
+	case models.SortOrderTitleAsc:
+		cmp = compareTitle
+	case models.SortOrderTitleDesc:
+		cmp = pagination.Reverse(compareTitle)
+	case models.SortOrderUpdatedAtAsc:
+		cmp = func(a, b *models.Task) int { return a.UpdatedAt.Compare(b.UpdatedAt) }
+	case models.SortOrderUpdatedAtDesc:
+		cmp = pagination.Reverse(func(a, b *models.Task) int { return a.UpdatedAt.Compare(b.UpdatedAt) })
+	default:
+		cmp = compareCreatedAt
 	}
+	pagination.SortWithID(tasks, cmp, func(t *models.Task) string { return t.ID })
+}
+
+func compareCreatedAt(a, b *models.Task) int { return a.CreatedAt.Compare(b.CreatedAt) }
+
+func comparePriority(a, b *models.Task) int { return a.Priority.GetValue() - b.Priority.GetValue() }
+
+func compareTitle(a, b *models.Task) int {
+	return strings.Compare(strings.ToLower(a.Title), strings.ToLower(b.Title))
+}
+
+// compareDueDate orders by due date; tasks without one always sort last.
+func compareDueDate(a, b *models.Task, desc bool) int {
+	switch {
+	case a.DueDate == nil && b.DueDate == nil:
+		return 0
+	case a.DueDate == nil:
+		return 1
+	case b.DueDate == nil:
+		return -1
+	}
+	c := a.DueDate.Compare(*b.DueDate)
+	if desc {
+		return -c
+	}
+	return c
 }
 
 // taskNotFound builds the error returned when a task ID does not exist.

@@ -9,6 +9,7 @@ import (
 
 	"github.com/cloudstreet-dev/REST-gRPC-in-33-Languages/code/go/internal/apierror"
 	"github.com/cloudstreet-dev/REST-gRPC-in-33-Languages/code/go/internal/models"
+	"github.com/cloudstreet-dev/REST-gRPC-in-33-Languages/code/go/internal/pagination"
 	"github.com/cloudstreet-dev/REST-gRPC-in-33-Languages/code/go/internal/services"
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
@@ -108,16 +109,23 @@ func validatePathUUIDs() gin.HandlerFunc {
 
 // listTasks handles GET /tasks
 func (h *Handler) listTasks(c *gin.Context) {
+	if _, err := pagination.ParsePageSize(c.Query("page_size")); err != nil {
+		pagination.WriteError(c, err)
+		return
+	}
+
 	var query models.ListTasksQuery
 	if err := c.ShouldBindQuery(&query); err != nil {
 		apierror.Write(c, apierror.FromQueryError(err))
 		return
 	}
 
-	// Set default page size if not provided
-	if query.PageSize == 0 {
-		query.PageSize = 20
+	offset, err := pagination.DecodePageToken(query.PageToken)
+	if err != nil {
+		pagination.WriteError(c, err)
+		return
 	}
+	query.Offset = offset
 
 	response, err := h.taskService.ListTasks(query)
 	if err != nil {
@@ -130,6 +138,11 @@ func (h *Handler) listTasks(c *gin.Context) {
 
 // searchTasks handles GET /tasks/search?q=<query>
 func (h *Handler) searchTasks(c *gin.Context) {
+	if _, err := pagination.ParsePageSize(c.Query("page_size")); err != nil {
+		pagination.WriteError(c, err)
+		return
+	}
+
 	var query models.SearchTasksQuery
 	if err := c.ShouldBindQuery(&query); err != nil {
 		apiErr := apierror.FromQueryError(err)
@@ -139,9 +152,12 @@ func (h *Handler) searchTasks(c *gin.Context) {
 		return
 	}
 
-	if query.PageSize == 0 {
-		query.PageSize = 20
+	offset, err := pagination.DecodePageToken(query.PageToken)
+	if err != nil {
+		pagination.WriteError(c, err)
+		return
 	}
+	query.Offset = offset
 
 	response := h.taskService.SearchTasks(query)
 	c.JSON(http.StatusOK, response)
@@ -233,7 +249,33 @@ func (h *Handler) deleteTask(c *gin.Context) {
 // listComments handles GET /tasks/:id/comments
 func (h *Handler) listComments(c *gin.Context) {
 	taskID := c.Param("id")
-	response, err := h.commentService.ListComments(taskID)
+
+	pageSize, err := pagination.ParsePageSize(c.Query("page_size"))
+	if err != nil {
+		pagination.WriteError(c, err)
+		return
+	}
+	offset, err := pagination.DecodePageToken(c.Query("page_token"))
+	if err != nil {
+		pagination.WriteError(c, err)
+		return
+	}
+	sortOrder := models.CommentSortOrder(c.Query("sort_order"))
+	if c.Query("sort_order") == "" {
+		sortOrder = models.CommentSortCreatedAtAsc
+	} else if !sortOrder.IsValid() {
+		pagination.WriteError(c, &pagination.Error{
+			Field:   "sort_order",
+			Message: "must be one of: created_at_asc, created_at_desc, author_asc, author_desc",
+		})
+		return
+	}
+
+	response, err := h.commentService.ListComments(taskID, models.ListCommentsQuery{
+		PageSize:  pageSize,
+		Offset:    offset,
+		SortOrder: sortOrder,
+	})
 	if err != nil {
 		apierror.Write(c, err)
 		return

@@ -2,12 +2,13 @@ package services
 
 import (
 	"fmt"
-	"sort"
+	"strings"
 	"sync"
 	"time"
 
 	"github.com/cloudstreet-dev/REST-gRPC-in-33-Languages/code/go/internal/apierror"
 	"github.com/cloudstreet-dev/REST-gRPC-in-33-Languages/code/go/internal/models"
+	"github.com/cloudstreet-dev/REST-gRPC-in-33-Languages/code/go/internal/pagination"
 	"github.com/google/uuid"
 )
 
@@ -26,8 +27,9 @@ func NewCommentService(taskService *TaskService) *CommentService {
 	}
 }
 
-// ListComments returns all comments for a task, sorted by creation time
-func (s *CommentService) ListComments(taskID string) (*models.ListCommentsResponse, error) {
+// ListComments returns a page of comments for a task. The default order is
+// created_at_asc; ties are broken by ID.
+func (s *CommentService) ListComments(taskID string, query models.ListCommentsQuery) (*models.ListCommentsResponse, error) {
 	if _, err := s.taskService.GetTask(taskID); err != nil {
 		return nil, err
 	}
@@ -41,14 +43,36 @@ func (s *CommentService) ListComments(taskID string) (*models.ListCommentsRespon
 		result = append(result, *c)
 	}
 
-	sort.Slice(result, func(i, j int) bool {
-		return result[i].CreatedAt.Before(result[j].CreatedAt)
-	})
+	var cmp func(a, b models.Comment) int
+	switch query.SortOrder {
+	case models.CommentSortCreatedAtDesc:
+		cmp = pagination.Reverse(compareCommentCreatedAt)
+	case models.CommentSortAuthorAsc:
+		cmp = compareCommentAuthor
+	case models.CommentSortAuthorDesc:
+		cmp = pagination.Reverse(compareCommentAuthor)
+	default:
+		cmp = compareCommentCreatedAt
+	}
+	pagination.SortWithID(result, cmp, func(c models.Comment) string { return c.ID })
+
+	pageSize := query.PageSize
+	if pageSize <= 0 {
+		pageSize = pagination.DefaultPageSize
+	}
+	page, next := pagination.Slice(result, query.Offset, pageSize)
 
 	return &models.ListCommentsResponse{
-		Comments: result,
-		Total:    len(result),
+		Comments:      page,
+		NextPageToken: next,
+		Total:         len(result),
 	}, nil
+}
+
+func compareCommentCreatedAt(a, b models.Comment) int { return a.CreatedAt.Compare(b.CreatedAt) }
+
+func compareCommentAuthor(a, b models.Comment) int {
+	return strings.Compare(strings.ToLower(a.Author), strings.ToLower(b.Author))
 }
 
 // AddComment adds a comment to a task

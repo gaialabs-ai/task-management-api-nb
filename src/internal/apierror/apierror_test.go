@@ -280,7 +280,7 @@ func TestFieldErrorsTranslation(t *testing.T) {
 			want: []apierror.FieldError{
 				{Field: "status", Message: "must be one of: pending, in_progress, completed, cancelled, on_hold"},
 				{Field: "priority", Message: "must be one of: low, medium, high, critical"},
-				{Field: "sort_order", Message: "must be one of: created_at_asc, created_at_desc, due_date_asc, due_date_desc, priority_asc, priority_desc"},
+				{Field: "sort_order", Message: "must be one of: created_at_asc, created_at_desc, due_date_asc, due_date_desc, priority_asc, priority_desc, title_asc, title_desc, updated_at_asc, updated_at_desc"},
 			},
 		},
 	}

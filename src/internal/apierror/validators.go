@@ -42,6 +42,10 @@ var (
 		string(models.SortOrderDueDateDesc),
 		string(models.SortOrderPriorityAsc),
 		string(models.SortOrderPriorityDesc),
+		string(models.SortOrderTitleAsc),
+		string(models.SortOrderTitleDesc),
+		string(models.SortOrderUpdatedAtAsc),
+		string(models.SortOrderUpdatedAtDesc),
 	}
 )
 
