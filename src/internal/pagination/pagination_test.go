@@ -14,15 +14,6 @@ func TestNormalizeSize(t *testing.T) {
 	}
 }
 
-func TestValidateSize(t *testing.T) {
-	for _, ok := range []int{1, 50, 100} {
-		assert.NoError(t, ValidateSize(ok))
-	}
-	for _, bad := range []int{-1, 0, 101} {
-		assert.ErrorIs(t, ValidateSize(bad), ErrInvalidPageSize)
-	}
-}
-
 func TestTokenRoundTrip(t *testing.T) {
 	assert.Equal(t, "", EncodeToken(0))
 	assert.Equal(t, "", EncodeToken(-3))

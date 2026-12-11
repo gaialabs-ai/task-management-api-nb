@@ -20,9 +20,6 @@ const (
 // ErrInvalidToken is returned when a page_token cannot be decoded.
 var ErrInvalidToken = errors.New("invalid page_token")
 
-// ErrInvalidPageSize is returned by ValidateSize for out-of-range sizes.
-var ErrInvalidPageSize = errors.New("invalid page_size")
-
 // NormalizeSize applies the default and upper limit to a page size.
 func NormalizeSize(size int) int {
 	if size <= 0 {
@@ -32,14 +29,6 @@ func NormalizeSize(size int) int {
 		return MaxPageSize
 	}
 	return size
-}
-
-// ValidateSize reports whether size is within 1..MaxPageSize.
-func ValidateSize(size int) error {
-	if size < 1 || size > MaxPageSize {
-		return fmt.Errorf("%w: must be between 1 and %d", ErrInvalidPageSize, MaxPageSize)
-	}
-	return nil
 }
 
 // EncodeToken encodes an offset as a page token. Offset 0 yields "".
