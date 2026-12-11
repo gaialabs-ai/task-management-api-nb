@@ -1,6 +1,7 @@
 package services
 
 import (
+	"context"
 	"fmt"
 	"log/slog"
 	"sort"
@@ -9,6 +10,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/cloudstreet-dev/REST-gRPC-in-33-Languages/code/go/internal/audit"
 	"github.com/cloudstreet-dev/REST-gRPC-in-33-Languages/code/go/internal/logging"
 	"github.com/cloudstreet-dev/REST-gRPC-in-33-Languages/code/go/internal/models"
 	"github.com/google/uuid"
@@ -19,6 +21,7 @@ type TaskService struct {
 	mu     sync.RWMutex
 	tasks  map[string]*models.Task
 	logger *slog.Logger
+	audit  audit.Store
 }
 
 // TaskServiceOption configures a TaskService.
@@ -34,11 +37,25 @@ func WithLogger(l *slog.Logger) TaskServiceOption {
 	}
 }
 
+// WithAuditStore sets the store receiving audit entries. A nil store is
+// ignored. The default is a new in-memory store.
+func WithAuditStore(a audit.Store) TaskServiceOption {
+	return func(s *TaskService) {
+		if a != nil {
+			s.audit = a
+		}
+	}
+}
+
+// AuditStore returns the store holding this service's audit trail.
+func (s *TaskService) AuditStore() audit.Store { return s.audit }
+
 // NewTaskService creates a new task service instance
 func NewTaskService(opts ...TaskServiceOption) *TaskService {
 	s := &TaskService{
 		tasks:  make(map[string]*models.Task),
 		logger: logging.Discard(),
+		audit:  audit.NewMemoryStore(),
 	}
 	for _, opt := range opts {
 		opt(s)
@@ -65,7 +82,7 @@ func (s *TaskService) initializeSampleData() {
 	}
 
 	for _, req := range sampleTasks {
-		s.CreateTask(req)
+		s.createTask(context.Background(), req, false)
 	}
 }
 
@@ -142,6 +159,16 @@ func (s *TaskService) GetTask(id string) (*models.Task, error) {
 
 // CreateTask creates a new task
 func (s *TaskService) CreateTask(req models.CreateTaskRequest) (*models.Task, error) {
+	return s.CreateTaskCtx(context.Background(), req)
+}
+
+// CreateTaskCtx creates a new task, recording an audit entry attributed to the
+// actor carried by ctx.
+func (s *TaskService) CreateTaskCtx(ctx context.Context, req models.CreateTaskRequest) (*models.Task, error) {
+	return s.createTask(ctx, req, true)
+}
+
+func (s *TaskService) createTask(ctx context.Context, req models.CreateTaskRequest, record bool) (*models.Task, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
@@ -176,12 +203,25 @@ func (s *TaskService) CreateTask(req models.CreateTaskRequest) (*models.Task, er
 	}
 
 	s.tasks[task.ID] = task
+	if record {
+		s.recordAudit(ctx, task.ID, audit.ActionCreate, diffTasks(nil, task))
+	}
 	s.logger.Debug("task stored", "task_id", task.ID, "priority", string(task.Priority))
 	return task, nil
 }
 
 // UpdateTask updates an existing task
 func (s *TaskService) UpdateTask(id string, req models.UpdateTaskRequest) (*models.Task, error) {
+	return s.UpdateTaskCtx(context.Background(), id, req)
+}
+
+// UpdateTaskCtx updates an existing task, recording an audit entry attributed
+// to the actor carried by ctx.
+func (s *TaskService) UpdateTaskCtx(ctx context.Context, id string, req models.UpdateTaskRequest) (*models.Task, error) {
+	return s.updateTask(ctx, id, req, audit.ActionUpdate)
+}
+
+func (s *TaskService) updateTask(ctx context.Context, id string, req models.UpdateTaskRequest, action audit.Action) (*models.Task, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
@@ -189,6 +229,7 @@ func (s *TaskService) UpdateTask(id string, req models.UpdateTaskRequest) (*mode
 	if !exists {
 		return nil, fmt.Errorf("task with ID %s not found", id)
 	}
+	before := *task
 
 	// Update fields if provided
 	if req.Title != nil {
@@ -226,15 +267,22 @@ func (s *TaskService) UpdateTask(id string, req models.UpdateTaskRequest) (*mode
 	}
 
 	task.UpdatedAt = time.Now()
+	s.recordAudit(ctx, id, action, diffTasks(&before, task))
 	s.logger.Debug("task record updated", "task_id", id, "status", string(task.Status))
 	return task, nil
 }
 
 // UpdateTaskStatus updates the status of a task
 func (s *TaskService) UpdateTaskStatus(id string, status models.TaskStatus) (*models.Task, error) {
-	return s.UpdateTask(id, models.UpdateTaskRequest{
+	return s.UpdateTaskStatusCtx(context.Background(), id, status)
+}
+
+// UpdateTaskStatusCtx updates the status of a task, recording an audit entry
+// attributed to the actor carried by ctx.
+func (s *TaskService) UpdateTaskStatusCtx(ctx context.Context, id string, status models.TaskStatus) (*models.Task, error) {
+	return s.updateTask(ctx, id, models.UpdateTaskRequest{
 		Status: &status,
-	})
+	}, audit.ActionStatusChange)
 }
 
 // GetStats returns aggregate counts of tasks grouped by status and priority.
@@ -328,13 +376,21 @@ func (s *TaskService) SearchTasks(query models.SearchTasksQuery) *models.SearchT
 
 // DeleteTask deletes a task by ID
 func (s *TaskService) DeleteTask(id string) error {
+	return s.DeleteTaskCtx(context.Background(), id)
+}
+
+// DeleteTaskCtx deletes a task by ID, recording an audit entry attributed to
+// the actor carried by ctx.
+func (s *TaskService) DeleteTaskCtx(ctx context.Context, id string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	if _, exists := s.tasks[id]; !exists {
+	task, exists := s.tasks[id]
+	if !exists {
 		return fmt.Errorf("task with ID %s not found", id)
 	}
 
+	s.recordAudit(ctx, id, audit.ActionDelete, diffTasks(task, nil))
 	delete(s.tasks, id)
 	s.logger.Debug("task removed", "task_id", id)
 	return nil
