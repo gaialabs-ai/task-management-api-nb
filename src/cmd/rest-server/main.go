@@ -25,9 +25,11 @@ func main() {
 	slog.SetDefault(logger)
 
 	// Set Gin mode based on environment
-	if cfg.GinMode == "" {
-		gin.SetMode(gin.DebugMode)
+	mode := cfg.GinMode
+	if mode == "" {
+		mode = gin.DebugMode
 	}
+	gin.SetMode(mode)
 
 	// Create Gin router
 	router := gin.New()
