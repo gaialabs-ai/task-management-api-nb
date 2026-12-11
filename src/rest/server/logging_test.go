@@ -9,7 +9,7 @@ import (
 	"testing"
 
 	"github.com/cloudstreet-dev/REST-gRPC-in-33-Languages/code/go/internal/logging"
-	"github.com/cloudstreet-dev/REST-gRPC-in-33-Languages/code/go/internal/services"
+	"github.com/cloudstreet-dev/REST-gRPC-in-33-Languages/code/go/internal/testutil"
 	"github.com/cloudstreet-dev/REST-gRPC-in-33-Languages/code/go/rest/server"
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/assert"
@@ -18,29 +18,14 @@ import (
 
 func newLoggedRouter(t *testing.T) (*gin.Engine, *bytes.Buffer) {
 	t.Helper()
-	gin.SetMode(gin.TestMode)
 	buf := &bytes.Buffer{}
 	logger := logging.New(buf, "debug", "json")
-	r := gin.New()
-	r.Use(logging.RequestIDMiddleware(), logging.AccessLogMiddleware(logger), logging.RecoveryMiddleware(logger), server.CORSMiddleware())
-	ts := services.NewTaskService(services.WithLogger(logger))
-	server.NewHandler(ts, server.WithLogger(logger)).RegisterRoutes(r)
+	r, _ := testutil.NewRouterWithOptions(t,
+		testutil.WithLogger(logger),
+		testutil.WithMiddleware(logging.RequestIDMiddleware(), logging.AccessLogMiddleware(logger), logging.RecoveryMiddleware(logger), server.CORSMiddleware()),
+	)
 	buf.Reset() // drop seed-data logs
 	return r, buf
-}
-
-func readLogLines(t *testing.T, buf *bytes.Buffer) []map[string]any {
-	t.Helper()
-	var out []map[string]any
-	for _, l := range strings.Split(strings.TrimSpace(buf.String()), "\n") {
-		if l == "" {
-			continue
-		}
-		m := map[string]any{}
-		require.NoError(t, json.Unmarshal([]byte(l), &m), l)
-		out = append(out, m)
-	}
-	return out
 }
 
 func findLog(lines []map[string]any, msg string) map[string]any {
@@ -70,7 +55,7 @@ func TestLogging_Health(t *testing.T) {
 	w := logDo(r, "GET", "/health", "", "")
 	require.Equal(t, 200, w.Code)
 
-	lines := readLogLines(t, buf)
+	lines := testutil.ParseLogLines(t, buf)
 	require.Len(t, lines, 1)
 	assert.Equal(t, "http request", lines[0]["msg"])
 	assert.Equal(t, "/health", lines[0]["path"])
@@ -95,7 +80,7 @@ func TestLogging_TaskLifecycleBusinessEvents(t *testing.T) {
 	logDo(r, "DELETE", "/api/v1/tasks/"+task.ID+"/comments/"+c.ID, "", "rid-cdel")
 	logDo(r, "DELETE", "/api/v1/tasks/"+task.ID, "", "rid-del")
 
-	lines := readLogLines(t, buf)
+	lines := testutil.ParseLogLines(t, buf)
 	for msg, rid := range map[string]string{
 		"task created": "rid-create", "task updated": "rid-update", "task status changed": "rid-status",
 		"comment added": "rid-cadd", "comment deleted": "rid-cdel", "task deleted": "rid-del",
