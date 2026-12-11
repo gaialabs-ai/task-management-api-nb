@@ -2,6 +2,8 @@ package services
 
 import (
 	"fmt"
+	"io"
+	"log/slog"
 	"sort"
 	"strconv"
 	"strings"
@@ -16,12 +18,35 @@ import (
 type TaskService struct {
 	mu    sync.RWMutex
 	tasks map[string]*models.Task
+	logger *slog.Logger
 }
 
 // NewTaskService creates a new task service instance
-func NewTaskService() *TaskService {
+// TaskServiceOption configures a TaskService.
+type TaskServiceOption func(*TaskService)
+
+// WithLogger sets the logger used for business-event logs. A nil logger is
+// ignored. The default logger discards all output.
+func WithLogger(l *slog.Logger) TaskServiceOption {
+	return func(s *TaskService) {
+		if l != nil {
+			s.logger = l
+		}
+	}
+}
+
+// discardLogger returns a logger that drops all records.
+func discardLogger() *slog.Logger {
+	return slog.New(slog.NewTextHandler(io.Discard, nil))
+}
+
+func NewTaskService(opts ...TaskServiceOption) *TaskService {
 	s := &TaskService{
-		tasks: make(map[string]*models.Task),
+		tasks:  make(map[string]*models.Task),
+		logger: discardLogger(),
+	}
+	for _, opt := range opts {
+		opt(s)
 	}
 	s.initializeSampleData()
 	return s
@@ -156,6 +181,7 @@ func (s *TaskService) CreateTask(req models.CreateTaskRequest) (*models.Task, er
 	}
 
 	s.tasks[task.ID] = task
+	s.logger.Debug("task stored", "task_id", task.ID, "priority", string(task.Priority))
 	return task, nil
 }
 
@@ -205,6 +231,7 @@ func (s *TaskService) UpdateTask(id string, req models.UpdateTaskRequest) (*mode
 	}
 
 	task.UpdatedAt = time.Now()
+	s.logger.Debug("task record updated", "task_id", id, "status", string(task.Status))
 	return task, nil
 }
 
@@ -314,6 +341,7 @@ func (s *TaskService) DeleteTask(id string) error {
 	}
 
 	delete(s.tasks, id)
+	s.logger.Debug("task removed", "task_id", id)
 	return nil
 }
 

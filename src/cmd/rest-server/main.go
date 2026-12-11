@@ -2,8 +2,7 @@ package main
 
 import (
 	"context"
-	"fmt"
-	"log"
+	"log/slog"
 	"net/http"
 	"os"
 	"os/signal"
@@ -11,6 +10,7 @@ import (
 	"time"
 
 	"github.com/cloudstreet-dev/REST-gRPC-in-33-Languages/code/go/internal/config"
+	"github.com/cloudstreet-dev/REST-gRPC-in-33-Languages/code/go/internal/logging"
 	"github.com/cloudstreet-dev/REST-gRPC-in-33-Languages/code/go/internal/services"
 	"github.com/cloudstreet-dev/REST-gRPC-in-33-Languages/code/go/rest/server"
 	"github.com/gin-gonic/gin"
@@ -21,6 +21,9 @@ func main() {
 	cfg := config.Load()
 	port := cfg.Port
 
+	logger := logging.New(os.Stderr, cfg.LogLevel, cfg.LogFormat)
+	slog.SetDefault(logger)
+
 	// Set Gin mode based on environment
 	if cfg.GinMode == "" {
 		gin.SetMode(gin.DebugMode)
@@ -30,15 +33,16 @@ func main() {
 	router := gin.New()
 	
 	// Add middleware
-	router.Use(gin.Logger())
-	router.Use(gin.Recovery())
+	router.Use(logging.RequestIDMiddleware())
+	router.Use(logging.AccessLogMiddleware(logger))
+	router.Use(logging.RecoveryMiddleware(logger))
 	router.Use(server.CORSMiddleware())
 
 	// Initialize services
-	taskService := services.NewTaskService()
+	taskService := services.NewTaskService(services.WithLogger(logger))
 
 	// Initialize handlers
-	handler := server.NewHandler(taskService)
+	handler := server.NewHandler(taskService, server.WithLogger(logger))
 	handler.RegisterRoutes(router)
 
 	// Create HTTP server
@@ -49,12 +53,13 @@ func main() {
 
 	// Start server in a goroutine
 	go func() {
-		fmt.Printf("REST API server starting on http://localhost:%s\n", port)
-		fmt.Printf("Health check: http://localhost:%s/health\n", port)
-		fmt.Printf("API endpoint: http://localhost:%s/api/v1/tasks\n", port)
+		logger.Info("REST API server starting", "port", port,
+			"health_url", "http://localhost:"+port+"/health",
+			"api_url", "http://localhost:"+port+"/api/v1/tasks")
 		
 		if err := srv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
-			log.Fatalf("Failed to start server: %v", err)
+			logger.Error("failed to start server", "error", err)
+			os.Exit(1)
 		}
 	}()
 
@@ -63,15 +68,17 @@ func main() {
 	signal.Notify(quit, syscall.SIGINT, syscall.SIGTERM)
 	<-quit
 	
-	log.Println("Shutting down server...")
+	logger.Info("shutting down server")
 
 	// Graceful shutdown with timeout
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	
 	if err := srv.Shutdown(ctx); err != nil {
-		log.Fatal("Server forced to shutdown:", err)
+		logger.Error("server forced to shutdown", "error", err)
+		cancel()
+		os.Exit(1)
 	}
 
-	log.Println("Server shutdown complete")
+	logger.Info("server shutdown complete")
 }

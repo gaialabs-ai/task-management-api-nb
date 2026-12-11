@@ -2,6 +2,7 @@ package services
 
 import (
 	"fmt"
+	"log/slog"
 	"sort"
 	"sync"
 	"time"
@@ -15,14 +16,33 @@ type CommentService struct {
 	mu          sync.RWMutex
 	comments    map[string][]*models.Comment // taskID -> comments
 	taskService *TaskService
+	logger      *slog.Logger
 }
 
 // NewCommentService creates a new comment service instance
-func NewCommentService(taskService *TaskService) *CommentService {
-	return &CommentService{
+// CommentServiceOption configures a CommentService.
+type CommentServiceOption func(*CommentService)
+
+// WithCommentLogger sets the logger used for business-event logs. A nil logger
+// is ignored. The default logger discards all output.
+func WithCommentLogger(l *slog.Logger) CommentServiceOption {
+	return func(s *CommentService) {
+		if l != nil {
+			s.logger = l
+		}
+	}
+}
+
+func NewCommentService(taskService *TaskService, opts ...CommentServiceOption) *CommentService {
+	s := &CommentService{
 		comments:    make(map[string][]*models.Comment),
 		taskService: taskService,
+		logger:      discardLogger(),
 	}
+	for _, opt := range opts {
+		opt(s)
+	}
+	return s
 }
 
 // ListComments returns all comments for a task, sorted by creation time
@@ -70,6 +90,7 @@ func (s *CommentService) AddComment(taskID string, req models.CreateCommentReque
 	}
 
 	s.comments[taskID] = append(s.comments[taskID], comment)
+	s.logger.Debug("comment stored", "task_id", taskID, "comment_id", comment.ID)
 	return comment, nil
 }
 
@@ -86,6 +107,7 @@ func (s *CommentService) DeleteComment(taskID, commentID string) error {
 	for i, c := range comments {
 		if c.ID == commentID {
 			s.comments[taskID] = append(comments[:i], comments[i+1:]...)
+			s.logger.Debug("comment removed", "task_id", taskID, "comment_id", commentID)
 			return nil
 		}
 	}

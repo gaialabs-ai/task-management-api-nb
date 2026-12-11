@@ -1,7 +1,10 @@
 package server
 
 import (
+	"context"
 	"fmt"
+	"io"
+	"log/slog"
 	"net/http"
 	"os"
 	"os/user"
@@ -9,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/cloudstreet-dev/REST-gRPC-in-33-Languages/code/go/internal/logging"
 	"github.com/cloudstreet-dev/REST-gRPC-in-33-Languages/code/go/internal/models"
 	"github.com/cloudstreet-dev/REST-gRPC-in-33-Languages/code/go/internal/services"
 	"github.com/gin-gonic/gin"
@@ -19,15 +23,40 @@ type Handler struct {
 	taskService    *services.TaskService
 	commentService *services.CommentService
 	startedAt      time.Time
+	logger         *slog.Logger
 }
 
 // NewHandler creates a new handler instance
-func NewHandler(taskService *services.TaskService) *Handler {
-	return &Handler{
-		taskService:    taskService,
-		commentService: services.NewCommentService(taskService),
-		startedAt:      time.Now(),
+func NewHandler(taskService *services.TaskService, opts ...HandlerOption) *Handler {
+	h := &Handler{
+		taskService: taskService,
+		startedAt:   time.Now(),
+		logger:      slog.New(slog.NewTextHandler(io.Discard, nil)),
 	}
+	for _, opt := range opts {
+		opt(h)
+	}
+	h.commentService = services.NewCommentService(taskService, services.WithCommentLogger(h.logger))
+	return h
+}
+
+// HandlerOption configures a Handler.
+type HandlerOption func(*Handler)
+
+// WithLogger sets the logger used for request-scoped business-event logs (and
+// passed to the comment service). A nil logger is ignored. The default logger
+// discards all output.
+func WithLogger(l *slog.Logger) HandlerOption {
+	return func(h *Handler) {
+		if l != nil {
+			h.logger = l
+		}
+	}
+}
+
+// log returns a request-scoped logger carrying the request ID.
+func (h *Handler) log(ctx context.Context) *slog.Logger {
+	return logging.FromContext(ctx, h.logger)
 }
 
 // RegisterRoutes registers all API routes
@@ -184,6 +213,7 @@ func (h *Handler) createTask(c *gin.Context) {
 		return
 	}
 
+	h.log(c.Request.Context()).Info("task created", "task_id", task.ID)
 	c.Header("Location", "/api/v1/tasks/"+task.ID)
 	c.JSON(http.StatusCreated, task)
 }
@@ -226,6 +256,7 @@ func (h *Handler) updateTask(c *gin.Context) {
 		return
 	}
 
+	h.log(c.Request.Context()).Info("task updated", "task_id", task.ID)
 	c.JSON(http.StatusOK, task)
 }
 
@@ -273,6 +304,7 @@ func (h *Handler) updateTaskStatus(c *gin.Context) {
 		return
 	}
 
+	h.log(c.Request.Context()).Info("task status changed", "task_id", task.ID, "status", string(task.Status))
 	c.JSON(http.StatusOK, task)
 }
 
@@ -291,6 +323,7 @@ func (h *Handler) deleteTask(c *gin.Context) {
 		return
 	}
 
+	h.log(c.Request.Context()).Info("task deleted", "task_id", id)
 	c.Status(http.StatusNoContent)
 }
 
@@ -338,6 +371,7 @@ func (h *Handler) addComment(c *gin.Context) {
 		return
 	}
 
+	h.log(c.Request.Context()).Info("comment added", "task_id", taskID, "comment_id", comment.ID)
 	c.JSON(http.StatusCreated, comment)
 }
 
@@ -357,5 +391,6 @@ func (h *Handler) deleteComment(c *gin.Context) {
 		return
 	}
 
+	h.log(c.Request.Context()).Info("comment deleted", "task_id", taskID, "comment_id", commentID)
 	c.Status(http.StatusNoContent)
 }
