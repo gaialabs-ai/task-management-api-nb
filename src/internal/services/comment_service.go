@@ -66,10 +66,7 @@ func (s *CommentService) ListComments(taskID string, query models.ListCommentsQu
 	}
 
 	sort.SliceStable(result, func(i, j int) bool {
-		if !result[i].CreatedAt.Equal(result[j].CreatedAt) {
-			return result[i].CreatedAt.Before(result[j].CreatedAt)
-		}
-		return result[i].ID < result[j].ID
+		return lessByCreatedThenID(result[i].CreatedAt, result[j].CreatedAt, result[i].ID, result[j].ID)
 	})
 
 	page, next, err := pagination.Paginate(result, query.PageSize, query.PageToken)

@@ -123,6 +123,16 @@ func validationError(c *gin.Context, err error) {
 	})
 }
 
+// respondInvalidToken writes a 400 and returns true when err is a malformed
+// page_token error; otherwise it writes nothing and returns false.
+func respondInvalidToken(c *gin.Context, err error) bool {
+	if errors.Is(err, pagination.ErrInvalidToken) {
+		validationError(c, err)
+		return true
+	}
+	return false
+}
+
 // listTasks handles GET /tasks
 func (h *Handler) listTasks(c *gin.Context) {
 	var query models.ListTasksQuery
@@ -140,8 +150,7 @@ func (h *Handler) listTasks(c *gin.Context) {
 
 	response, err := h.taskService.ListTasks(query)
 	if err != nil {
-		if errors.Is(err, pagination.ErrInvalidToken) {
-			validationError(c, err)
+		if respondInvalidToken(c, err) {
 			return
 		}
 		c.JSON(http.StatusInternalServerError, models.ErrorResponse{
@@ -173,7 +182,15 @@ func (h *Handler) searchTasks(c *gin.Context) {
 
 	response, err := h.taskService.SearchTasks(query)
 	if err != nil {
-		validationError(c, err)
+		if respondInvalidToken(c, err) {
+			return
+		}
+		c.JSON(http.StatusInternalServerError, models.ErrorResponse{
+			Error: models.ErrorDetail{
+				Code:    "INTERNAL_ERROR",
+				Message: err.Error(),
+			},
+		})
 		return
 	}
 	c.JSON(http.StatusOK, response)
@@ -334,8 +351,7 @@ func (h *Handler) listComments(c *gin.Context) {
 
 	response, err := h.commentService.ListComments(taskID, query)
 	if err != nil {
-		if errors.Is(err, pagination.ErrInvalidToken) {
-			validationError(c, err)
+		if respondInvalidToken(c, err) {
 			return
 		}
 		c.JSON(http.StatusNotFound, models.ErrorResponse{

@@ -290,10 +290,7 @@ func (s *TaskService) SearchTasks(query models.SearchTasksQuery) (*models.Search
 		if a.score != b.score {
 			return a.score > b.score
 		}
-		if !a.task.CreatedAt.Equal(b.task.CreatedAt) {
-			return a.task.CreatedAt.Before(b.task.CreatedAt)
-		}
-		return a.task.ID < b.task.ID
+		return lessByCreatedThenID(a.task.CreatedAt, b.task.CreatedAt, a.task.ID, b.task.ID)
 	})
 
 	page, next, err := pagination.Paginate(matches, query.PageSize, query.PageToken)
@@ -383,10 +380,7 @@ func (s *TaskService) sortTasks(tasks []*models.Task, order models.SortOrder) {
 	// Establish a deterministic base order (map iteration is random), then
 	// apply the requested order with a stable sort so ties keep that order.
 	sort.Slice(tasks, func(i, j int) bool {
-		if !tasks[i].CreatedAt.Equal(tasks[j].CreatedAt) {
-			return tasks[i].CreatedAt.Before(tasks[j].CreatedAt)
-		}
-		return tasks[i].ID < tasks[j].ID
+		return lessByCreatedThenID(tasks[i].CreatedAt, tasks[j].CreatedAt, tasks[i].ID, tasks[j].ID)
 	})
 	switch order {
 	case models.SortOrderCreatedAtAsc:
@@ -426,4 +420,13 @@ func (s *TaskService) sortTasks(tasks []*models.Task, order models.SortOrder) {
 			return tasks[i].Priority.GetValue() > tasks[j].Priority.GetValue()
 		})
 	}
+}
+
+// lessByCreatedThenID is the deterministic tie-break ordering used by list and
+// search results: oldest first, then by ID.
+func lessByCreatedThenID(aCreated, bCreated time.Time, aID, bID string) bool {
+	if !aCreated.Equal(bCreated) {
+		return aCreated.Before(bCreated)
+	}
+	return aID < bID
 }
