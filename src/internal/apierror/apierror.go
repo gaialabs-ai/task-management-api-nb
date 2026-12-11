@@ -12,7 +12,6 @@ const (
 	CodeNotFound         = "NOT_FOUND"
 	CodeValidation       = "VALIDATION_ERROR"
 	CodeInvalidJSON      = "INVALID_JSON"
-	CodeBadRequest       = "BAD_REQUEST"
 	CodeMethodNotAllowed = "METHOD_NOT_ALLOWED"
 	CodeInternal         = "INTERNAL_ERROR"
 )
@@ -55,16 +54,6 @@ func NotFound(message string) *Error {
 func Validation(message string, details ...FieldError) *Error {
 	return &Error{
 		Code:    CodeValidation,
-		Message: message,
-		Details: details,
-		Status:  http.StatusBadRequest,
-	}
-}
-
-// BadRequest returns a generic 400 BAD_REQUEST error.
-func BadRequest(message string, details ...FieldError) *Error {
-	return &Error{
-		Code:    CodeBadRequest,
 		Message: message,
 		Details: details,
 		Status:  http.StatusBadRequest,

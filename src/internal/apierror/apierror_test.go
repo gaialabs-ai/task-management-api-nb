@@ -50,7 +50,6 @@ func TestConstructors(t *testing.T) {
 	}{
 		{name: "not found", err: apierror.NotFound("missing"), wantStatus: http.StatusNotFound, wantCode: "NOT_FOUND"},
 		{name: "validation", err: apierror.Validation("bad"), wantStatus: http.StatusBadRequest, wantCode: "VALIDATION_ERROR"},
-		{name: "bad request", err: apierror.BadRequest("bad"), wantStatus: http.StatusBadRequest, wantCode: "BAD_REQUEST"},
 		{name: "malformed json", err: apierror.MalformedJSON("bad"), wantStatus: http.StatusBadRequest, wantCode: "INVALID_JSON"},
 		{name: "method not allowed", err: apierror.MethodNotAllowed("bad"), wantStatus: http.StatusMethodNotAllowed, wantCode: "METHOD_NOT_ALLOWED"},
 		{name: "internal", err: apierror.Internal(errors.New("boom")), wantStatus: http.StatusInternalServerError, wantCode: "INTERNAL_ERROR"},
