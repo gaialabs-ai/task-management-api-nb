@@ -81,8 +81,11 @@ type UpdateTaskStatusRequest struct {
 
 // SearchTasksQuery represents query parameters for searching tasks
 type SearchTasksQuery struct {
-	Query    string `form:"q" binding:"required,min=1"`
-	PageSize int    `form:"page_size,default=20" binding:"min=1,max=100"`
+	Query     string `form:"q" binding:"required,min=1"`
+	PageSize  int    `form:"page_size,default=20" binding:"min=1,max=100"`
+	PageToken string `form:"page_token"`
+	TaskFilterParams
+	Filter TaskFilter `form:"-"`
 }
 
 // SearchTasksResponse represents the response for searching tasks
@@ -90,6 +93,8 @@ type SearchTasksResponse struct {
 	Tasks      []Task `json:"tasks"`
 	TotalCount int    `json:"total_count"`
 	Query      string `json:"query"`
+	// NextPageToken is omitted on the last page.
+	NextPageToken string `json:"next_page_token,omitempty"`
 }
 
 // ListTasksQuery represents query parameters for listing tasks
@@ -100,6 +105,8 @@ type ListTasksQuery struct {
 	AssignedTo string     `form:"assigned_to"`
 	Tags       string     `form:"tags"`
 	SortOrder  SortOrder  `form:"sort_order"`
+	TaskFilterParams
+	Filter TaskFilter `form:"-"`
 }
 
 // ListTasksResponse represents the response for listing tasks

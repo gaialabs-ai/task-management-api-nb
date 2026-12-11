@@ -24,4 +24,6 @@ type CreateCommentRequest struct {
 type ListCommentsResponse struct {
 	Comments []Comment `json:"comments"`
 	Total    int       `json:"total"`
+	// NextPageToken is omitted on the last page.
+	NextPageToken string `json:"next_page_token,omitempty"`
 }
