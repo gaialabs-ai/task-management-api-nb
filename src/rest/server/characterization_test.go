@@ -250,6 +250,10 @@ func TestListTasks_Params(t *testing.T) {
 		assert.NotContains(t, b, "next_page_token")
 	})
 
+	t.Run("non-numeric page_token yields 400 (changed by milestone 2; was treated as 0)", func(t *testing.T) {
+		assertError(t, do(r, http.MethodGet, "/api/v1/tasks?page_size=2&page_token=abc", nil), http.StatusBadRequest, "VALIDATION_ERROR")
+	})
+
 	t.Run("full pagination walk covers all tasks once", func(t *testing.T) {
 		seen := map[string]bool{}
 		token := ""
