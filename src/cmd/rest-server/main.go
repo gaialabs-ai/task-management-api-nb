@@ -30,10 +30,11 @@ func main() {
 	}
 
 	// Initialize services
-	taskService := services.NewTaskService()
+	auditService := services.NewAuditService()
+	taskService := services.NewTaskService(auditService)
 
 	// Create router with middleware and routes
-	router := server.NewRouter(logger, taskService)
+	router := server.NewRouter(logger, taskService, auditService)
 
 	// Create HTTP server
 	srv := &http.Server{

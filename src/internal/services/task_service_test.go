@@ -16,7 +16,7 @@ import (
 
 // newEmptyTaskService returns a service without the sample data.
 func newEmptyTaskService() *TaskService {
-	return &TaskService{tasks: make(map[string]*models.Task)}
+	return &TaskService{tasks: make(map[string]*models.Task), audit: NewAuditService()}
 }
 
 func strPtr(s string) *string { return &s }
@@ -31,7 +31,7 @@ func mustCreate(t *testing.T, s *TaskService, req models.CreateTaskRequest) *mod
 }
 
 func TestNewTaskServiceSampleData(t *testing.T) {
-	s := NewTaskService()
+	s := NewTaskService(NewAuditService())
 	resp, err := s.ListTasks(context.Background(), models.ListTasksQuery{PageSize: 20})
 	if err != nil {
 		t.Fatal(err)
