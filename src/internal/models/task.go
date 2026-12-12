@@ -2,6 +2,7 @@ package models
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 )
@@ -150,19 +151,12 @@ type TaskFilters struct {
 func (q ListTasksQuery) Validate() (*TaskFilters, error) {
 	f := &TaskFilters{AssignedTo: q.AssignedTo, CreatedBy: q.CreatedBy}
 
-	for _, v := range splitList(string(q.Status)) {
-		st := TaskStatus(v)
-		if !st.IsValid() {
-			return nil, validationErrorf("invalid status: %s", v)
-		}
-		f.Statuses = append(f.Statuses, st)
+	var err error
+	if f.Statuses, err = parseEnumList("status", string(q.Status), func(v TaskStatus) bool { return v.IsValid() }); err != nil {
+		return nil, err
 	}
-	for _, v := range splitList(q.Priority) {
-		pr := TaskPriority(v)
-		if !pr.IsValid() {
-			return nil, validationErrorf("invalid priority: %s", v)
-		}
-		f.Priorities = append(f.Priorities, pr)
+	if f.Priorities, err = parseEnumList("priority", q.Priority, func(v TaskPriority) bool { return v.IsValid() }); err != nil {
+		return nil, err
 	}
 	// Blank entries are kept (and must match) to preserve origin semantics:
 	// "go," requires a task tagged both "go" and "".
@@ -172,18 +166,20 @@ func (q ListTasksQuery) Validate() (*TaskFilters, error) {
 		}
 	}
 
-	var err error
-	if f.DueAfter, err = parseFilterTime("due_after", q.DueAfter, false); err != nil {
-		return nil, err
-	}
-	if f.DueBefore, err = parseFilterTime("due_before", q.DueBefore, true); err != nil {
-		return nil, err
-	}
-	if f.CreatedAfter, err = parseFilterTime("created_after", q.CreatedAfter, false); err != nil {
-		return nil, err
-	}
-	if f.CreatedBefore, err = parseFilterTime("created_before", q.CreatedBefore, true); err != nil {
-		return nil, err
+	for _, tf := range []struct {
+		name     string
+		raw      string
+		endOfDay bool
+		dst      **time.Time
+	}{
+		{"due_after", q.DueAfter, false, &f.DueAfter},
+		{"due_before", q.DueBefore, true, &f.DueBefore},
+		{"created_after", q.CreatedAfter, false, &f.CreatedAfter},
+		{"created_before", q.CreatedBefore, true, &f.CreatedBefore},
+	} {
+		if *tf.dst, err = parseFilterTime(tf.name, tf.raw, tf.endOfDay); err != nil {
+			return nil, err
+		}
 	}
 	if f.DueAfter != nil && f.DueBefore != nil && f.DueAfter.After(*f.DueBefore) {
 		return nil, validationErrorf("due_after must not be later than due_before")
@@ -203,6 +199,20 @@ func splitList(s string) []string {
 		}
 	}
 	return out
+}
+
+// parseEnumList splits a comma-separated value into enum values, rejecting any
+// value for which valid returns false.
+func parseEnumList[T ~string](name, raw string, valid func(T) bool) ([]T, error) {
+	var out []T
+	for _, v := range splitList(raw) {
+		e := T(v)
+		if !valid(e) {
+			return nil, validationErrorf("invalid %s: %s", name, v)
+		}
+		out = append(out, e)
+	}
+	return out, nil
 }
 
 // parseFilterTime parses an RFC 3339 timestamp or a YYYY-MM-DD date. When
@@ -227,10 +237,10 @@ func parseFilterTime(name, v string, endOfDay bool) (*time.Time, error) {
 // Matches reports whether a task satisfies every filter (AND across fields,
 // OR within a multi-value field, all-of for tags).
 func (f *TaskFilters) Matches(t *Task) bool {
-	if len(f.Statuses) > 0 && !containsStatus(f.Statuses, t.Status) {
+	if len(f.Statuses) > 0 && !slices.Contains(f.Statuses, t.Status) {
 		return false
 	}
-	if len(f.Priorities) > 0 && !containsPriority(f.Priorities, t.Priority) {
+	if len(f.Priorities) > 0 && !slices.Contains(f.Priorities, t.Priority) {
 		return false
 	}
 	if f.AssignedTo != "" && (t.AssignedTo == nil || *t.AssignedTo != f.AssignedTo) {
@@ -269,24 +279,6 @@ func (f *TaskFilters) Matches(t *Task) bool {
 		return false
 	}
 	return true
-}
-
-func containsStatus(list []TaskStatus, s TaskStatus) bool {
-	for _, v := range list {
-		if v == s {
-			return true
-		}
-	}
-	return false
-}
-
-func containsPriority(list []TaskPriority, p TaskPriority) bool {
-	for _, v := range list {
-		if v == p {
-			return true
-		}
-	}
-	return false
 }
 
 // ListTasksResponse represents the response for listing tasks
