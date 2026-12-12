@@ -208,7 +208,8 @@ func TestListTasks_PrioritySortDeterministicTieBreak(t *testing.T) {
 	asc, _ := s.ListTasks(models.ListTasksQuery{PageSize: 20, SortOrder: models.SortOrderPriorityAsc})
 	assert.Equal(t, models.TaskPriorityLow, asc.Tasks[0].Priority)
 	assert.Equal(t, models.TaskPriorityCritical, asc.Tasks[3].Priority)
-	assert.Less(t, asc.Tasks[0].ID, asc.Tasks[1].ID) // both low: tie broken by ID
+	assert.Equal(t, "Alpha write docs", asc.Tasks[0].Title) // both low: tie broken by CreatedAt
+	assert.Equal(t, "Delta", asc.Tasks[1].Title)
 	desc, _ := s.ListTasks(models.ListTasksQuery{PageSize: 20, SortOrder: models.SortOrderPriorityDesc})
 	assert.Equal(t, models.TaskPriorityCritical, desc.Tasks[0].Priority)
 }
