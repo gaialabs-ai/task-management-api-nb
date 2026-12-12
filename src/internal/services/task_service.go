@@ -1,13 +1,16 @@
 package services
 
 import (
+	"context"
 	"fmt"
+	"log/slog"
 	"sort"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
 
+	"github.com/cloudstreet-dev/REST-gRPC-in-33-Languages/code/go/internal/logging"
 	"github.com/cloudstreet-dev/REST-gRPC-in-33-Languages/code/go/internal/models"
 	"github.com/google/uuid"
 )
@@ -45,12 +48,12 @@ func (s *TaskService) initializeSampleData() {
 	}
 
 	for _, req := range sampleTasks {
-		s.CreateTask(req)
+		s.CreateTask(context.Background(), req)
 	}
 }
 
 // ListTasks returns a paginated list of tasks with optional filters
-func (s *TaskService) ListTasks(query models.ListTasksQuery) (*models.ListTasksResponse, error) {
+func (s *TaskService) ListTasks(ctx context.Context, query models.ListTasksQuery) (*models.ListTasksResponse, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
@@ -100,6 +103,12 @@ func (s *TaskService) ListTasks(query models.ListTasksQuery) (*models.ListTasksR
 		nextPageToken = strconv.Itoa(endIndex)
 	}
 
+	logging.FromContext(ctx).Debug("tasks listed",
+		slog.Int("total_count", totalCount),
+		slog.Int("returned", len(paginatedTasks)),
+		slog.Int("page_size", pageSize),
+	)
+
 	return &models.ListTasksResponse{
 		Tasks:         paginatedTasks,
 		NextPageToken: nextPageToken,
@@ -108,20 +117,22 @@ func (s *TaskService) ListTasks(query models.ListTasksQuery) (*models.ListTasksR
 }
 
 // GetTask retrieves a task by ID
-func (s *TaskService) GetTask(id string) (*models.Task, error) {
+func (s *TaskService) GetTask(ctx context.Context, id string) (*models.Task, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
 	task, exists := s.tasks[id]
 	if !exists {
+		logging.FromContext(ctx).Debug("task not found", slog.String("task_id", id))
 		return nil, fmt.Errorf("task with ID %s not found", id)
 	}
 
+	logging.FromContext(ctx).Debug("task retrieved", slog.String("task_id", id))
 	return task, nil
 }
 
 // CreateTask creates a new task
-func (s *TaskService) CreateTask(req models.CreateTaskRequest) (*models.Task, error) {
+func (s *TaskService) CreateTask(ctx context.Context, req models.CreateTaskRequest) (*models.Task, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
@@ -147,6 +158,7 @@ func (s *TaskService) CreateTask(req models.CreateTaskRequest) (*models.Task, er
 
 	// Validate priority
 	if !task.Priority.IsValid() {
+		logging.FromContext(ctx).Info("task creation rejected", slog.String("reason", "invalid_priority"))
 		return nil, fmt.Errorf("invalid priority: %s", task.Priority)
 	}
 
@@ -156,16 +168,23 @@ func (s *TaskService) CreateTask(req models.CreateTaskRequest) (*models.Task, er
 	}
 
 	s.tasks[task.ID] = task
+	logging.FromContext(ctx).Info("task created",
+		slog.String("task_id", task.ID),
+		slog.String("priority", string(task.Priority)),
+		slog.Int("tags_count", len(task.Tags)),
+	)
 	return task, nil
 }
 
 // UpdateTask updates an existing task
-func (s *TaskService) UpdateTask(id string, req models.UpdateTaskRequest) (*models.Task, error) {
+func (s *TaskService) UpdateTask(ctx context.Context, id string, req models.UpdateTaskRequest) (*models.Task, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
+	log := logging.FromContext(ctx)
 	task, exists := s.tasks[id]
 	if !exists {
+		log.Debug("task not found", slog.String("task_id", id))
 		return nil, fmt.Errorf("task with ID %s not found", id)
 	}
 
@@ -178,6 +197,7 @@ func (s *TaskService) UpdateTask(id string, req models.UpdateTaskRequest) (*mode
 	}
 	if req.Status != nil {
 		if !req.Status.IsValid() {
+			log.Info("task update rejected", slog.String("task_id", id), slog.String("reason", "invalid_status"))
 			return nil, fmt.Errorf("invalid status: %s", *req.Status)
 		}
 		task.Status = *req.Status
@@ -190,6 +210,7 @@ func (s *TaskService) UpdateTask(id string, req models.UpdateTaskRequest) (*mode
 	}
 	if req.Priority != nil {
 		if !req.Priority.IsValid() {
+			log.Info("task update rejected", slog.String("task_id", id), slog.String("reason", "invalid_priority"))
 			return nil, fmt.Errorf("invalid priority: %s", *req.Priority)
 		}
 		task.Priority = *req.Priority
@@ -205,12 +226,17 @@ func (s *TaskService) UpdateTask(id string, req models.UpdateTaskRequest) (*mode
 	}
 
 	task.UpdatedAt = time.Now()
+	log.Info("task updated",
+		slog.String("task_id", id),
+		slog.String("status", string(task.Status)),
+		slog.String("priority", string(task.Priority)),
+	)
 	return task, nil
 }
 
 // UpdateTaskStatus updates the status of a task
-func (s *TaskService) UpdateTaskStatus(id string, status models.TaskStatus) (*models.Task, error) {
-	return s.UpdateTask(id, models.UpdateTaskRequest{
+func (s *TaskService) UpdateTaskStatus(ctx context.Context, id string, status models.TaskStatus) (*models.Task, error) {
+	return s.UpdateTask(ctx, id, models.UpdateTaskRequest{
 		Status: &status,
 	})
 }
@@ -218,7 +244,7 @@ func (s *TaskService) UpdateTaskStatus(id string, status models.TaskStatus) (*mo
 // GetStats returns aggregate counts of tasks grouped by status and priority.
 // All known status and priority keys are present in the response (zero-initialized
 // when empty) so consumers can rely on a stable shape.
-func (s *TaskService) GetStats() *models.TaskStats {
+func (s *TaskService) GetStats(ctx context.Context) *models.TaskStats {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
@@ -244,13 +270,15 @@ func (s *TaskService) GetStats() *models.TaskStats {
 		stats.ByPriority[task.Priority]++
 	}
 
+	logging.FromContext(ctx).Debug("task stats computed", slog.Int("total", stats.Total))
+
 	return stats
 }
 
 // SearchTasks performs a case-insensitive full-text search across task titles,
 // descriptions, and tags. Returns matching tasks ordered by relevance (title
 // matches first, then description, then tags).
-func (s *TaskService) SearchTasks(query models.SearchTasksQuery) *models.SearchTasksResponse {
+func (s *TaskService) SearchTasks(ctx context.Context, query models.SearchTasksQuery) *models.SearchTasksResponse {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
@@ -297,6 +325,12 @@ func (s *TaskService) SearchTasks(query models.SearchTasksQuery) *models.SearchT
 		tasks = append(tasks, *m.task)
 	}
 
+	// The search text itself is intentionally not logged.
+	logging.FromContext(ctx).Debug("tasks searched",
+		slog.Int("matches", len(matches)),
+		slog.Int("returned", len(tasks)),
+	)
+
 	return &models.SearchTasksResponse{
 		Tasks:      tasks,
 		TotalCount: len(matches),
@@ -305,15 +339,17 @@ func (s *TaskService) SearchTasks(query models.SearchTasksQuery) *models.SearchT
 }
 
 // DeleteTask deletes a task by ID
-func (s *TaskService) DeleteTask(id string) error {
+func (s *TaskService) DeleteTask(ctx context.Context, id string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
 	if _, exists := s.tasks[id]; !exists {
+		logging.FromContext(ctx).Debug("task not found", slog.String("task_id", id))
 		return fmt.Errorf("task with ID %s not found", id)
 	}
 
 	delete(s.tasks, id)
+	logging.FromContext(ctx).Info("task deleted", slog.String("task_id", id))
 	return nil
 }
 
