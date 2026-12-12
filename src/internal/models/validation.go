@@ -14,6 +14,8 @@ const (
 	MaxTags         = 20
 	MaxTagLength    = 50
 	MaxQueryTagsLen = 1000
+	DefaultPageSize = 20
+	MaxPageSize     = 100
 )
 
 // RegisterValidators registers the custom validation tags used by the request

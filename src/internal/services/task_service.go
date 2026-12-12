@@ -93,10 +93,10 @@ func (s *TaskService) ListTasks(query models.ListTasksQuery) (*models.ListTasksR
 	totalCount := len(tasks)
 	pageSize := query.PageSize
 	if pageSize <= 0 {
-		pageSize = 20
+		pageSize = models.DefaultPageSize
 	}
-	if pageSize > 100 {
-		pageSize = 100
+	if pageSize > models.MaxPageSize {
+		pageSize = models.MaxPageSize
 	}
 
 	endIndex := startIndex + pageSize
@@ -322,7 +322,7 @@ func (s *TaskService) SearchTasks(query models.SearchTasksQuery) *models.SearchT
 
 	limit := query.PageSize
 	if limit <= 0 {
-		limit = 20
+		limit = models.DefaultPageSize
 	}
 	if limit > len(matches) {
 		limit = len(matches)

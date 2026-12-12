@@ -89,11 +89,6 @@ func (h *Handler) listTasks(c *gin.Context) {
 		return
 	}
 
-	// Set default page size if not provided
-	if query.PageSize == 0 {
-		query.PageSize = 20
-	}
-
 	response, err := h.taskService.ListTasks(query)
 	if err != nil {
 		writeServiceError(c, err)
@@ -108,10 +103,6 @@ func (h *Handler) searchTasks(c *gin.Context) {
 	var query models.SearchTasksQuery
 	if !bindQuery(c, &query) {
 		return
-	}
-
-	if query.PageSize == 0 {
-		query.PageSize = 20
 	}
 
 	response := h.taskService.SearchTasks(query)
