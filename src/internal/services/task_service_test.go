@@ -145,7 +145,7 @@ func TestDeleteTask(t *testing.T) {
 	assert.ErrorIs(t, err, apperrors.ErrNotFound)
 }
 
-func seed(t *testing.T) (*TaskService, []*models.Task) {
+func seed(t *testing.T) *TaskService {
 	t.Helper()
 	s := newSvc()
 	far := time.Now().Add(48 * time.Hour)
@@ -162,7 +162,7 @@ func seed(t *testing.T) (*TaskService, []*models.Task) {
 	}
 	_, err := s.UpdateTaskStatus(out[2].ID, models.TaskStatusCompleted)
 	require.NoError(t, err)
-	return s, out
+	return s
 }
 
 func titles(tasks []models.Task) []string {
@@ -174,7 +174,7 @@ func titles(tasks []models.Task) []string {
 }
 
 func TestListTasks_SortOrders(t *testing.T) {
-	s, _ := seed(t)
+	s := seed(t)
 	tests := []struct {
 		order models.SortOrder
 		want  []string
@@ -195,7 +195,7 @@ func TestListTasks_SortOrders(t *testing.T) {
 }
 
 func TestListTasks_PrioritySortDeterministicTieBreak(t *testing.T) {
-	s, _ := seed(t)
+	s := seed(t)
 	for _, order := range []models.SortOrder{models.SortOrderPriorityAsc, models.SortOrderPriorityDesc} {
 		first, err := s.ListTasks(models.ListTasksQuery{PageSize: 20, SortOrder: order})
 		require.NoError(t, err)
@@ -215,7 +215,7 @@ func TestListTasks_PrioritySortDeterministicTieBreak(t *testing.T) {
 }
 
 func TestListTasks_Filters(t *testing.T) {
-	s, _ := seed(t)
+	s := seed(t)
 	tests := []struct {
 		name  string
 		query models.ListTasksQuery
@@ -241,7 +241,7 @@ func TestListTasks_Filters(t *testing.T) {
 }
 
 func TestListTasks_Pagination(t *testing.T) {
-	s, _ := seed(t)
+	s := seed(t)
 	tests := []struct {
 		name      string
 		size      int
@@ -269,7 +269,7 @@ func TestListTasks_Pagination(t *testing.T) {
 }
 
 func TestListTasks_Invalid(t *testing.T) {
-	s, _ := seed(t)
+	s := seed(t)
 	for _, q := range []models.ListTasksQuery{
 		{PageSize: 20, PageToken: "-1"},
 		{PageSize: 20, PageToken: "abc"},
@@ -285,7 +285,7 @@ func TestListTasks_Invalid(t *testing.T) {
 }
 
 func TestSearchTasks(t *testing.T) {
-	s, _ := seed(t)
+	s := seed(t)
 
 	res, err := s.SearchTasks(models.SearchTasksQuery{Query: "  ALPHA  ", PageSize: 20})
 	require.NoError(t, err)
@@ -312,7 +312,7 @@ func TestSearchTasks(t *testing.T) {
 }
 
 func TestGetStats(t *testing.T) {
-	s, _ := seed(t)
+	s := seed(t)
 	stats := s.GetStats()
 	assert.Equal(t, 4, stats.Total)
 	assert.Equal(t, 1, stats.ByStatus[models.TaskStatusCompleted])
