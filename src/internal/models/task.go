@@ -2,6 +2,7 @@ package models
 
 import (
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/cloudstreet-dev/task-management-api-nb/internal/apperrors"
@@ -60,7 +61,7 @@ type Task struct {
 type CreateTaskRequest struct {
 	Title       string       `json:"title" validate:"required,title"`
 	Description string       `json:"description" validate:"max=2000"`
-	Priority    TaskPriority `json:"priority" validate:"omitempty,oneof=low medium high critical"`
+	Priority    TaskPriority `json:"priority" validate:"omitempty,taskpriority"`
 	Tags        []string     `json:"tags" validate:"max=20,dive,tagformat"`
 	AssignedTo  *string      `json:"assigned_to,omitempty" validate:"omitempty,max=100"`
 	DueDate     *time.Time   `json:"due_date,omitempty" validate:"omitempty,duedate"`
@@ -70,8 +71,8 @@ type CreateTaskRequest struct {
 type UpdateTaskRequest struct {
 	Title       *string       `json:"title,omitempty" validate:"omitempty,title"`
 	Description *string       `json:"description,omitempty" validate:"omitempty,max=2000"`
-	Status      *TaskStatus   `json:"status,omitempty" validate:"omitempty,oneof=pending in_progress completed cancelled on_hold"`
-	Priority    *TaskPriority `json:"priority,omitempty" validate:"omitempty,oneof=low medium high critical"`
+	Status      *TaskStatus   `json:"status,omitempty" validate:"omitempty,taskstatus"`
+	Priority    *TaskPriority `json:"priority,omitempty" validate:"omitempty,taskpriority"`
 	Tags        []string      `json:"tags,omitempty" validate:"max=20,dive,tagformat"`
 	AssignedTo  *string       `json:"assigned_to,omitempty" validate:"omitempty,max=100"`
 	DueDate     *time.Time    `json:"due_date,omitempty" validate:"omitempty,duedate"`
@@ -79,7 +80,7 @@ type UpdateTaskRequest struct {
 
 // UpdateTaskStatusRequest represents a request to update task status
 type UpdateTaskStatusRequest struct {
-	Status TaskStatus `json:"status" validate:"required,oneof=pending in_progress completed cancelled on_hold"`
+	Status TaskStatus `json:"status" validate:"required,taskstatus"`
 }
 
 // SearchTasksQuery represents query parameters for searching tasks
@@ -99,10 +100,10 @@ type SearchTasksResponse struct {
 type ListTasksQuery struct {
 	PageSize   int        `form:"page_size,default=20" validate:"min=1,max=100"`
 	PageToken  string     `form:"page_token" validate:"omitempty,pagetoken"`
-	Status     TaskStatus `form:"status" validate:"omitempty,oneof=pending in_progress completed cancelled on_hold"`
+	Status     TaskStatus `form:"status" validate:"omitempty,taskstatus"`
 	AssignedTo string     `form:"assigned_to" validate:"max=100"`
 	Tags       string     `form:"tags" validate:"omitempty,taglist,max=500"`
-	SortOrder  SortOrder  `form:"sort_order" validate:"omitempty,oneof=created_at_asc created_at_desc due_date_asc due_date_desc priority_asc priority_desc"`
+	SortOrder  SortOrder  `form:"sort_order" validate:"omitempty,sortorder"`
 }
 
 // ListTasksResponse represents the response for listing tasks
@@ -133,23 +134,12 @@ type ErrorDetail struct {
 
 // Validate validates the task status
 func (s TaskStatus) IsValid() bool {
-	switch s {
-	case TaskStatusPending, TaskStatusInProgress, TaskStatusCompleted,
-		TaskStatusCancelled, TaskStatusOnHold:
-		return true
-	default:
-		return false
-	}
+	return slices.Contains(AllTaskStatuses, s)
 }
 
 // Validate validates the task priority
 func (p TaskPriority) IsValid() bool {
-	switch p {
-	case TaskPriorityLow, TaskPriorityMedium, TaskPriorityHigh, TaskPriorityCritical:
-		return true
-	default:
-		return false
-	}
+	return slices.Contains(AllTaskPriorities, p)
 }
 
 // GetPriorityValue returns a numeric value for priority sorting
@@ -170,13 +160,7 @@ func (p TaskPriority) GetValue() int {
 
 // IsValid reports whether the sort order is a known value.
 func (o SortOrder) IsValid() bool {
-	switch o {
-	case SortOrderCreatedAtAsc, SortOrderCreatedAtDesc, SortOrderDueDateAsc,
-		SortOrderDueDateDesc, SortOrderPriorityAsc, SortOrderPriorityDesc:
-		return true
-	default:
-		return false
-	}
+	return slices.Contains(AllSortOrders, o)
 }
 
 // ParseTaskStatus converts a string to a TaskStatus, returning an
@@ -217,3 +201,11 @@ func NewErrorResponse(code, message string, details []apperrors.FieldError) Erro
 	}
 	return ErrorResponse{Error: ErrorDetail{Code: code, Message: message, Details: details}}
 }
+
+// Ordered lists of every accepted enum value; the single source of truth for
+// IsValid and the taskstatus/taskpriority/sortorder validator tags.
+var (
+	AllTaskStatuses   = []TaskStatus{TaskStatusPending, TaskStatusInProgress, TaskStatusCompleted, TaskStatusCancelled, TaskStatusOnHold}
+	AllTaskPriorities = []TaskPriority{TaskPriorityLow, TaskPriorityMedium, TaskPriorityHigh, TaskPriorityCritical}
+	AllSortOrders     = []SortOrder{SortOrderCreatedAtAsc, SortOrderCreatedAtDesc, SortOrderDueDateAsc, SortOrderDueDateDesc, SortOrderPriorityAsc, SortOrderPriorityDesc}
+)

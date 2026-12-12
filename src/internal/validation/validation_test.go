@@ -222,3 +222,15 @@ func TestTranslatePassThrough(t *testing.T) {
 	plain := errors.New("plain")
 	assert.Equal(t, plain, validation.Translate(plain))
 }
+
+func TestEnumTags(t *testing.T) {
+	err := validation.Struct(models.UpdateTaskStatusRequest{Status: "bogus"})
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "must be one of: pending, in_progress, completed, cancelled, on_hold")
+
+	err = validation.Struct(models.ListTasksQuery{PageSize: 20, SortOrder: "bogus"})
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "must be one of: created_at_asc")
+
+	assert.NoError(t, validation.Struct(models.UpdateTaskStatusRequest{Status: models.TaskStatusOnHold}))
+}

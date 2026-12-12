@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"reflect"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -25,16 +26,14 @@ const (
 	TagMaxLength   = 30
 )
 
-// Enum lists used inside `oneof` tags (kept here for documentation; struct
-// tags must be string literals).
-const (
-	// StatusValues documents the accepted task status values.
-	StatusValues = "pending in_progress completed cancelled on_hold"
-	// PriorityValues documents the accepted task priority values.
-	PriorityValues = "low medium high critical"
-	// SortOrderValues documents the accepted sort order values.
-	SortOrderValues = "created_at_asc created_at_desc due_date_asc due_date_desc priority_asc priority_desc"
-)
+// enums maps a custom validator tag to the values it accepts; see RegisterEnum.
+var enums = map[string][]string{}
+
+// RegisterEnum declares a validator tag that accepts only the given values.
+// It must be called (typically from an init func) before the first validation.
+func RegisterEnum(tag string, values []string) {
+	enums[tag] = values
+}
 
 var tagFormat = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.-]*$`)
 
@@ -54,6 +53,12 @@ func get() *validator.Validate {
 		must(v.RegisterValidation("tagformat", validTagFormat))
 		must(v.RegisterValidation("taglist", validTagList))
 		must(v.RegisterValidation("pagetoken", validPageToken))
+		for tag, values := range enums {
+			allowed := values
+			must(v.RegisterValidation(tag, func(fl validator.FieldLevel) bool {
+				return slices.Contains(allowed, fl.Field().String())
+			}))
+		}
 		instance = v
 	})
 	return instance
@@ -193,6 +198,9 @@ func message(fe validator.FieldError) string {
 	case "pagetoken":
 		return "must be a non-negative integer"
 	default:
+		if values, ok := enums[fe.Tag()]; ok {
+			return "must be one of: " + strings.Join(values, ", ")
+		}
 		return "failed validation '" + fe.Tag() + "'"
 	}
 }

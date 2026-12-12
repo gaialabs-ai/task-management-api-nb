@@ -20,3 +20,17 @@ func (q ListTasksQuery) Validate() error { return validation.Struct(q) }
 
 // Validate checks the request against the validation rules.
 func (r CreateCommentRequest) Validate() error { return validation.Struct(r) }
+
+func init() {
+	validation.RegisterEnum("taskstatus", enumStrings(AllTaskStatuses))
+	validation.RegisterEnum("taskpriority", enumStrings(AllTaskPriorities))
+	validation.RegisterEnum("sortorder", enumStrings(AllSortOrders))
+}
+
+func enumStrings[T ~string](vals []T) []string {
+	out := make([]string, len(vals))
+	for i, v := range vals {
+		out[i] = string(v)
+	}
+	return out
+}
