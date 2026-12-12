@@ -2,8 +2,9 @@ package services
 
 import (
 	"context"
+	"fmt"
+	"log/slog"
 	"reflect"
-	"slices"
 	"time"
 
 	"github.com/cloudstreet-dev/REST-gRPC-in-33-Languages/code/go/internal/audit"
@@ -41,7 +42,7 @@ func auditFields(t *models.Task) []audit.Change {
 		{Field: "description", New: t.Description},
 		{Field: "status", New: string(t.Status)},
 		{Field: "priority", New: string(t.Priority)},
-		{Field: "tags", New: slices.Clone(append([]string{}, t.Tags...))},
+		{Field: "tags", New: append([]string{}, t.Tags...)},
 		{Field: "assigned_to", New: assigned},
 		{Field: "due_date", New: due},
 		{Field: "completed_at", New: completed},
@@ -54,13 +55,19 @@ func auditFields(t *models.Task) []audit.Change {
 func diffTasks(before, after *models.Task) []audit.Change {
 	changes := []audit.Change{}
 	switch {
-	case before == nil:
-		for _, f := range auditFields(after) {
-			changes = append(changes, audit.Change{Field: f.Field, New: f.New})
+	case before == nil || after == nil:
+		t, creating := after, true
+		if before != nil {
+			t, creating = before, false
 		}
-	case after == nil:
-		for _, f := range auditFields(before) {
-			changes = append(changes, audit.Change{Field: f.Field, Old: f.New})
+		for _, f := range auditFields(t) {
+			c := audit.Change{Field: f.Field}
+			if creating {
+				c.New = f.New
+			} else {
+				c.Old = f.New
+			}
+			changes = append(changes, c)
 		}
 	default:
 		oldF, newF := auditFields(before), auditFields(after)
@@ -75,7 +82,7 @@ func diffTasks(before, after *models.Task) []audit.Change {
 
 // record appends one audit event. Callers hold s.mu so the event and the
 // mutation are one atomic step; they must append before applying the mutation
-// and abort if it fails.
+// and abort if it fails. Failures are logged and wrapped here.
 func (s *TaskService) record(ctx context.Context, action audit.Action, taskID string, changes []audit.Change) error {
 	if s.audit == nil {
 		return nil
@@ -88,5 +95,9 @@ func (s *TaskService) record(ctx context.Context, action audit.Action, taskID st
 		RequestID: logging.RequestID(ctx),
 		Changes:   changes,
 	})
-	return err
+	if err != nil {
+		logging.FromContext(ctx).Error("audit append failed", slog.String("task_id", taskID), slog.String("error", err.Error()))
+		return fmt.Errorf("record audit event: %w", err)
+	}
+	return nil
 }

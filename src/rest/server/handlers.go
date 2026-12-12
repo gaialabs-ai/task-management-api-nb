@@ -411,15 +411,14 @@ func bindAuditQuery(c *gin.Context) (audit.ListEventsQuery, audit.Filter, bool) 
 	return query, filter, true
 }
 
-// taskHistory handles GET /tasks/:id/history. It does not require the task to
-// still exist: events outlive deleted tasks.
-func (h *Handler) taskHistory(c *gin.Context) {
+// respondAuditList binds the audit query, runs list and writes the page.
+func respondAuditList[T any](c *gin.Context, list func(filter audit.Filter, pageSize int, pageToken string) (T, error)) {
 	query, filter, ok := bindAuditQuery(c)
 	if !ok {
 		return
 	}
 
-	response, err := h.auditStore.ListByTask(c.Param("id"), filter, query.PageSize, query.PageToken)
+	response, err := list(filter, query.PageSize, query.PageToken)
 	if err != nil {
 		respondListError(c, err)
 		return
@@ -427,17 +426,16 @@ func (h *Handler) taskHistory(c *gin.Context) {
 	c.JSON(http.StatusOK, response)
 }
 
+// taskHistory handles GET /tasks/:id/history. It does not require the task to
+// still exist: events outlive deleted tasks.
+func (h *Handler) taskHistory(c *gin.Context) {
+	id := c.Param("id")
+	respondAuditList(c, func(filter audit.Filter, pageSize int, pageToken string) (*audit.ListResponse, error) {
+		return h.auditStore.ListByTask(id, filter, pageSize, pageToken)
+	})
+}
+
 // listAuditEvents handles GET /audit-events
 func (h *Handler) listAuditEvents(c *gin.Context) {
-	query, filter, ok := bindAuditQuery(c)
-	if !ok {
-		return
-	}
-
-	response, err := h.auditStore.List(filter, query.PageSize, query.PageToken)
-	if err != nil {
-		respondListError(c, err)
-		return
-	}
-	c.JSON(http.StatusOK, response)
+	respondAuditList(c, h.auditStore.List)
 }

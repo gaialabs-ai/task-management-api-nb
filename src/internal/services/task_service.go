@@ -189,8 +189,7 @@ func (s *TaskService) CreateTask(ctx context.Context, req models.CreateTaskReque
 	}
 
 	if err := s.record(ctx, audit.ActionTaskCreated, task.ID, diffTasks(nil, task)); err != nil {
-		logging.FromContext(ctx).Error("audit append failed", slog.String("task_id", task.ID), slog.String("error", err.Error()))
-		return nil, fmt.Errorf("record audit event: %w", err)
+		return nil, err
 	}
 
 	s.tasks[task.ID] = task
@@ -263,8 +262,7 @@ func (s *TaskService) applyUpdate(ctx context.Context, action audit.Action, id s
 	updated.UpdatedAt = time.Now()
 
 	if err := s.record(ctx, action, id, diffTasks(task, &updated)); err != nil {
-		log.Error("audit append failed", slog.String("task_id", id), slog.String("error", err.Error()))
-		return nil, fmt.Errorf("record audit event: %w", err)
+		return nil, err
 	}
 	*task = updated
 
@@ -399,8 +397,7 @@ func (s *TaskService) DeleteTask(ctx context.Context, id string) error {
 	}
 
 	if err := s.record(ctx, audit.ActionTaskDeleted, id, diffTasks(task, nil)); err != nil {
-		logging.FromContext(ctx).Error("audit append failed", slog.String("task_id", id), slog.String("error", err.Error()))
-		return fmt.Errorf("record audit event: %w", err)
+		return err
 	}
 
 	delete(s.tasks, id)
