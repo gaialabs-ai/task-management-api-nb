@@ -155,7 +155,8 @@ func (s *TaskService) updateTask(ctx context.Context, id string, req models.Upda
 		return nil, fmt.Errorf("invalid priority: %s", *req.Priority)
 	}
 
-	before := auditSnapshot(task)
+	beforeTask := cloneTask(task)
+	before := &beforeTask
 
 	// Update fields if provided
 	if req.Title != nil {
@@ -192,13 +193,6 @@ func (s *TaskService) updateTask(ctx context.Context, id string, req models.Upda
 	}
 	logging.FromContext(ctx).Info("task updated", "task_id", id)
 	return task, nil
-}
-
-// auditSnapshot returns a deep-enough copy of task for later diffing.
-func auditSnapshot(task *models.Task) *models.Task {
-	c := *task
-	c.Tags = append([]string(nil), task.Tags...)
-	return &c
 }
 
 // UpdateTaskStatus updates the status of a task
