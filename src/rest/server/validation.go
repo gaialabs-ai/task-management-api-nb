@@ -140,20 +140,21 @@ func bindBody(c *gin.Context, obj any) bool {
 	dec := json.NewDecoder(c.Request.Body)
 	dec.DisallowUnknownFields()
 
-	if err := dec.Decode(obj); err != nil {
-		status, detail := translateDecodeError(err)
-		writeValidationError(c, status, detail)
-		return false
-	}
-	if _, err := dec.Token(); !errors.Is(err, io.EOF) {
-		var mbe *http.MaxBytesError
-		if errors.As(err, &mbe) {
-			status, detail := translateDecodeError(err)
-			writeValidationError(c, status, detail)
+	err := dec.Decode(obj)
+	if err == nil {
+		_, err = dec.Token()
+		switch {
+		case errors.Is(err, io.EOF):
+			err = nil
+		case !isMaxBytes(err):
+			writeValidationError(c, http.StatusBadRequest,
+				models.ValidationDetail{Field: "body", Message: "must contain a single JSON object"})
 			return false
 		}
-		writeValidationError(c, http.StatusBadRequest,
-			models.ValidationDetail{Field: "body", Message: "must contain a single JSON object"})
+	}
+	if err != nil {
+		status, detail := translateDecodeError(err)
+		writeValidationError(c, status, detail)
 		return false
 	}
 
@@ -165,6 +166,11 @@ func bindBody(c *gin.Context, obj any) bool {
 		return false
 	}
 	return true
+}
+
+func isMaxBytes(err error) bool {
+	var mbe *http.MaxBytesError
+	return errors.As(err, &mbe)
 }
 
 // translateDecodeError maps JSON decoding failures to a status and detail.
