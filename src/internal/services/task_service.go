@@ -375,6 +375,9 @@ func sortTasks(tasks []models.Task, order models.SortOrder) {
 		if c != 0 {
 			return c < 0
 		}
+		if c = a.CreatedAt.Compare(b.CreatedAt); c != 0 {
+			return c < 0
+		}
 		return a.ID < b.ID
 	})
 }
