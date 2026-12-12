@@ -92,6 +92,26 @@ func isClientInputError(err error) bool {
 	return errors.As(err, &ve) || errors.Is(err, pagination.ErrInvalidToken)
 }
 
+// respondListError maps a list/search service error to a 400 for client input
+// problems and a 500 otherwise.
+func respondListError(c *gin.Context, err error) {
+	if isClientInputError(err) {
+		c.JSON(http.StatusBadRequest, models.ErrorResponse{
+			Error: models.ErrorDetail{
+				Code:    "VALIDATION_ERROR",
+				Message: err.Error(),
+			},
+		})
+		return
+	}
+	c.JSON(http.StatusInternalServerError, models.ErrorResponse{
+		Error: models.ErrorDetail{
+			Code:    "INTERNAL_ERROR",
+			Message: err.Error(),
+		},
+	})
+}
+
 // listTasks handles GET /tasks
 func (h *Handler) listTasks(c *gin.Context) {
 	var query models.ListTasksQuery
@@ -112,21 +132,7 @@ func (h *Handler) listTasks(c *gin.Context) {
 
 	response, err := h.taskService.ListTasks(c.Request.Context(), query)
 	if err != nil {
-		if isClientInputError(err) {
-			c.JSON(http.StatusBadRequest, models.ErrorResponse{
-				Error: models.ErrorDetail{
-					Code:    "VALIDATION_ERROR",
-					Message: err.Error(),
-				},
-			})
-			return
-		}
-		c.JSON(http.StatusInternalServerError, models.ErrorResponse{
-			Error: models.ErrorDetail{
-				Code:    "INTERNAL_ERROR",
-				Message: err.Error(),
-			},
-		})
+		respondListError(c, err)
 		return
 	}
 
@@ -152,21 +158,7 @@ func (h *Handler) searchTasks(c *gin.Context) {
 
 	response, err := h.taskService.SearchTasks(c.Request.Context(), query)
 	if err != nil {
-		if isClientInputError(err) {
-			c.JSON(http.StatusBadRequest, models.ErrorResponse{
-				Error: models.ErrorDetail{
-					Code:    "VALIDATION_ERROR",
-					Message: err.Error(),
-				},
-			})
-			return
-		}
-		c.JSON(http.StatusInternalServerError, models.ErrorResponse{
-			Error: models.ErrorDetail{
-				Code:    "INTERNAL_ERROR",
-				Message: err.Error(),
-			},
-		})
+		respondListError(c, err)
 		return
 	}
 	c.JSON(http.StatusOK, response)
