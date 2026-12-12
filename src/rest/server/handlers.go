@@ -8,22 +8,22 @@ import (
 	"time"
 
 	"github.com/cloudstreet-dev/task-management-api-nb/internal/models"
-	"github.com/cloudstreet-dev/task-management-api-nb/internal/services"
+	"github.com/cloudstreet-dev/task-management-api-nb/internal/validation"
 	"github.com/gin-gonic/gin"
 )
 
 // Handler holds the HTTP handlers
 type Handler struct {
-	taskService    *services.TaskService
-	commentService *services.CommentService
+	taskService    TaskService
+	commentService CommentService
 	startedAt      time.Time
 }
 
 // NewHandler creates a new handler instance
-func NewHandler(taskService *services.TaskService) *Handler {
+func NewHandler(taskService TaskService, commentService CommentService) *Handler {
 	return &Handler{
 		taskService:    taskService,
-		commentService: services.NewCommentService(taskService),
+		commentService: commentService,
 		startedAt:      time.Now(),
 	}
 }
@@ -89,11 +89,6 @@ func (h *Handler) listTasks(c *gin.Context) {
 		return
 	}
 
-	// Set default page size if not provided
-	if query.PageSize == 0 {
-		query.PageSize = 20
-	}
-
 	response, err := h.taskService.ListTasks(query)
 	if err != nil {
 		writeError(c, err)
@@ -111,11 +106,11 @@ func (h *Handler) searchTasks(c *gin.Context) {
 		return
 	}
 
-	if query.PageSize == 0 {
-		query.PageSize = 20
+	response, err := h.taskService.SearchTasks(query)
+	if err != nil {
+		writeError(c, err)
+		return
 	}
-
-	response := h.taskService.SearchTasks(query)
 	c.JSON(http.StatusOK, response)
 }
 
@@ -127,7 +122,10 @@ func (h *Handler) getTaskStats(c *gin.Context) {
 
 // getTask handles GET /tasks/:id
 func (h *Handler) getTask(c *gin.Context) {
-	id := c.Param("id")
+	id, ok := paramID(c, "id")
+	if !ok {
+		return
+	}
 
 	task, err := h.taskService.GetTask(id)
 	if err != nil {
@@ -158,7 +156,10 @@ func (h *Handler) createTask(c *gin.Context) {
 
 // updateTask handles PUT /tasks/:id
 func (h *Handler) updateTask(c *gin.Context) {
-	id := c.Param("id")
+	id, ok := paramID(c, "id")
+	if !ok {
+		return
+	}
 
 	var req models.UpdateTaskRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
@@ -177,16 +178,14 @@ func (h *Handler) updateTask(c *gin.Context) {
 
 // updateTaskStatus handles PATCH /tasks/:id/status
 func (h *Handler) updateTaskStatus(c *gin.Context) {
-	id := c.Param("id")
+	id, ok := paramID(c, "id")
+	if !ok {
+		return
+	}
 
 	var req models.UpdateTaskStatusRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
 		writeError(c, bindError(err))
-		return
-	}
-
-	if _, err := models.ParseTaskStatus(string(req.Status)); err != nil {
-		writeError(c, err)
 		return
 	}
 
@@ -201,7 +200,10 @@ func (h *Handler) updateTaskStatus(c *gin.Context) {
 
 // deleteTask handles DELETE /tasks/:id
 func (h *Handler) deleteTask(c *gin.Context) {
-	id := c.Param("id")
+	id, ok := paramID(c, "id")
+	if !ok {
+		return
+	}
 
 	err := h.taskService.DeleteTask(id)
 	if err != nil {
@@ -214,7 +216,10 @@ func (h *Handler) deleteTask(c *gin.Context) {
 
 // listComments handles GET /tasks/:id/comments
 func (h *Handler) listComments(c *gin.Context) {
-	taskID := c.Param("id")
+	taskID, ok := paramID(c, "id")
+	if !ok {
+		return
+	}
 
 	response, err := h.commentService.ListComments(taskID)
 	if err != nil {
@@ -227,7 +232,10 @@ func (h *Handler) listComments(c *gin.Context) {
 
 // addComment handles POST /tasks/:id/comments
 func (h *Handler) addComment(c *gin.Context) {
-	taskID := c.Param("id")
+	taskID, ok := paramID(c, "id")
+	if !ok {
+		return
+	}
 
 	var req models.CreateCommentRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
@@ -246,8 +254,14 @@ func (h *Handler) addComment(c *gin.Context) {
 
 // deleteComment handles DELETE /tasks/:id/comments/:commentId
 func (h *Handler) deleteComment(c *gin.Context) {
-	taskID := c.Param("id")
-	commentID := c.Param("commentId")
+	taskID, ok := paramID(c, "id")
+	if !ok {
+		return
+	}
+	commentID, ok := paramID(c, "commentId")
+	if !ok {
+		return
+	}
 
 	err := h.commentService.DeleteComment(taskID, commentID)
 	if err != nil {
@@ -256,4 +270,15 @@ func (h *Handler) deleteComment(c *gin.Context) {
 	}
 
 	c.Status(http.StatusNoContent)
+}
+
+// paramID reads a path parameter and checks it is a UUID. On failure it
+// writes the 400 response and returns ok=false.
+func paramID(c *gin.Context, name string) (string, bool) {
+	value := c.Param(name)
+	if err := validation.UUID(name, value); err != nil {
+		writeError(c, err)
+		return "", false
+	}
+	return value, true
 }

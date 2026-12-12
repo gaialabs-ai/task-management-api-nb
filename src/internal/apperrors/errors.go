@@ -67,3 +67,9 @@ func (e *ValidationError) Unwrap() error {
 func NotFound(resource, id string) error {
 	return fmt.Errorf("%s with ID %s %w", resource, id, ErrNotFound)
 }
+
+// NotFoundOn is like NotFound for a resource scoped to a parent, e.g.
+// NotFoundOn("comment", cid, "task", tid) -> "comment with ID <cid> not found on task <tid>".
+func NotFoundOn(resource, id, parent, parentID string) error {
+	return fmt.Errorf("%s with ID %s %w on %s %s", resource, id, ErrNotFound, parent, parentID)
+}

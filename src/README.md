@@ -44,7 +44,9 @@ go build -o bin/rest-server cmd/rest-server/main.go
 ```
 
 **Port Configuration:**
-The server reads the port from the `PORT` environment variable. If not set, it defaults to `8080`.
+The server reads the port from the `PORT` environment variable. If not set, it defaults to `8080`. It must be an integer in 1..65535.
+
+`GIN_MODE` (`debug`, `release` or `test`) defaults to `release`; the server no longer forces debug mode. `CORS_ALLOWED_ORIGIN` (e.g. `https://example.com`) restricts the CORS origin; it defaults to `*`. Invalid values make the server exit at startup.
 
 ```bash
 # Run on custom port

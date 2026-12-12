@@ -1,11 +1,15 @@
 package server
 
 import (
+	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
+	"strconv"
 
 	"github.com/cloudstreet-dev/task-management-api-nb/internal/apperrors"
 	"github.com/cloudstreet-dev/task-management-api-nb/internal/models"
+	"github.com/cloudstreet-dev/task-management-api-nb/internal/validation"
 	"github.com/gin-gonic/gin"
 	"github.com/go-playground/validator/v10"
 )
@@ -39,18 +43,29 @@ func writeError(c *gin.Context, err error) {
 	c.JSON(status, body)
 }
 
-// bindError converts a Gin binding error into an apperrors.ValidationError.
+// bindError converts a Gin binding error (malformed JSON, wrong types,
+// unparsable query values, or validator failures) into an
+// apperrors.ValidationError with readable field messages.
 func bindError(err error) error {
+	var verr *apperrors.ValidationError
+	if errors.As(err, &verr) {
+		return verr
+	}
 	var verrs validator.ValidationErrors
 	if errors.As(err, &verrs) {
-		fields := make([]apperrors.FieldError, 0, len(verrs))
-		for _, fe := range verrs {
-			fields = append(fields, apperrors.FieldError{
-				Field:   fe.Field(),
-				Message: "failed validation '" + fe.Tag() + "'",
-			})
-		}
-		return apperrors.NewValidationError(fields...)
+		return validation.Translate(err)
 	}
-	return apperrors.NewFieldValidationError("", err.Error())
+	var typeErr *json.UnmarshalTypeError
+	if errors.As(err, &typeErr) {
+		return apperrors.NewFieldValidationError(typeErr.Field, "must be of type "+typeErr.Type.String())
+	}
+	var syntaxErr *json.SyntaxError
+	if errors.As(err, &syntaxErr) || errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) {
+		return apperrors.NewFieldValidationError("", "request body must be valid JSON")
+	}
+	var numErr *strconv.NumError
+	if errors.As(err, &numErr) {
+		return apperrors.NewFieldValidationError("", "invalid query parameter: "+strconv.Quote(numErr.Num)+" is not a valid number")
+	}
+	return apperrors.NewFieldValidationError("", "invalid request: "+err.Error())
 }
