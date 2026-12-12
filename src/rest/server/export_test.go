@@ -119,8 +119,13 @@ func TestExportEmptyResultHeaderOnly(t *testing.T) {
 
 func TestExportDeterministicOrder(t *testing.T) {
 	r := newTestRouter(t)
+	// created_at comes from the clock here, so a tie is not guaranteed; the
+	// explicit (created_at, id) tie-break is covered with fixed timestamps in
+	// services.TestListAllForExportOrderingAndTieBreak. This test asserts
+	// stability, completeness and non-decreasing order, which hold either way.
+	created := map[string]bool{}
 	for i := 0; i < 5; i++ {
-		createTask(t, r, map[string]interface{}{"title": "t"})
+		created[createTask(t, r, map[string]interface{}{"title": "t"}).ID] = true
 	}
 	first := do(t, r, http.MethodGet, "/api/v1/tasks/export", nil).Body.String()
 	for i := 0; i < 5; i++ {
@@ -129,9 +134,20 @@ func TestExportDeterministicOrder(t *testing.T) {
 		}
 	}
 	rows := parseCSV(t, first)
+	got := 0
+	for _, row := range rows[1:] {
+		if created[row[0]] {
+			got++
+		}
+	}
+	if got != len(created) {
+		t.Errorf("export contains %d of %d created tasks", got, len(created))
+	}
 	for i := 2; i < len(rows); i++ {
 		prev, cur := rows[i-1], rows[i]
-		if prev[8] > cur[8] || (prev[8] == cur[8] && prev[0] > cur[0]) {
+		// The CSV timestamp has second resolution while the server sorts on the
+		// full time, so only the timestamp column is comparable here.
+		if prev[8] > cur[8] {
 			t.Errorf("rows out of order: %v then %v", prev[:1], cur[:1])
 		}
 	}
