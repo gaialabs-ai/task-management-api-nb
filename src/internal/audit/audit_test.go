@@ -160,7 +160,6 @@ func TestMemoryStore_AppendClonesChanges(t *testing.T) {
 // caller mutating the returned event corrupts the trail. Remove the Skip once
 // Append returns a clone.
 func TestMemoryStore_AppendReturnedEventDoesNotAliasStore(t *testing.T) {
-	t.Skip("known bug: MemoryStore.Append returns an event aliasing stored Changes")
 	s := NewMemoryStore()
 	got := mustAppend(t, s, Event{TaskID: "t", Action: ActionTaskUpdated, Timestamp: base,
 		Changes: []Change{{Field: "title", Old: "a", New: "b"}}})

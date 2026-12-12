@@ -48,6 +48,7 @@ func (s *MemoryStore) Append(e Event) (Event, error) {
 	e.Sequence = int64(len(s.events) + 1)
 	e.Changes = cloneChanges(e.Changes)
 	s.events = append(s.events, e)
+	e.Changes = cloneChanges(e.Changes)
 	return e, nil
 }
 
