@@ -1,48 +1,41 @@
 package services
 
 import (
-	"fmt"
-	"sort"
-	"sync"
 	"time"
 
-	"github.com/cloudstreet-dev/REST-gRPC-in-33-Languages/code/go/internal/models"
+	"github.com/cloudstreet-dev/task-management-api-nb/internal/models"
 	"github.com/google/uuid"
 )
 
-// CommentService provides task comment management operations
-type CommentService struct {
-	mu          sync.RWMutex
-	comments    map[string][]*models.Comment // taskID -> comments
-	taskService *TaskService
+// TaskLookup is the part of the task service the comment service needs.
+type TaskLookup interface {
+	GetTask(id string) (*models.Task, error)
 }
 
-// NewCommentService creates a new comment service instance
-func NewCommentService(taskService *TaskService) *CommentService {
-	return &CommentService{
-		comments:    make(map[string][]*models.Comment),
-		taskService: taskService,
-	}
+// CommentService provides task comment management operations
+type CommentService struct {
+	repo  CommentRepository
+	tasks TaskLookup
+}
+
+// NewCommentService creates a comment service backed by an in-memory repository.
+func NewCommentService(tasks TaskLookup) *CommentService {
+	return NewCommentServiceWithRepo(tasks, NewMemoryCommentRepository())
+}
+
+// NewCommentServiceWithRepo creates a comment service using the given repository.
+func NewCommentServiceWithRepo(tasks TaskLookup, repo CommentRepository) *CommentService {
+	return &CommentService{repo: repo, tasks: tasks}
 }
 
 // ListComments returns all comments for a task, sorted by creation time
 func (s *CommentService) ListComments(taskID string) (*models.ListCommentsResponse, error) {
-	if _, err := s.taskService.GetTask(taskID); err != nil {
-		return nil, fmt.Errorf("task with ID %s not found", taskID)
+	if _, err := s.tasks.GetTask(taskID); err != nil {
+		return nil, err
 	}
 
-	s.mu.RLock()
-	defer s.mu.RUnlock()
-
-	comments := s.comments[taskID]
-	result := make([]models.Comment, 0, len(comments))
-	for _, c := range comments {
-		result = append(result, *c)
-	}
-
-	sort.Slice(result, func(i, j int) bool {
-		return result[i].CreatedAt.Before(result[j].CreatedAt)
-	})
+	result := s.repo.List(taskID)
+	sortComments(result)
 
 	return &models.ListCommentsResponse{
 		Comments: result,
@@ -52,15 +45,15 @@ func (s *CommentService) ListComments(taskID string) (*models.ListCommentsRespon
 
 // AddComment adds a comment to a task
 func (s *CommentService) AddComment(taskID string, req models.CreateCommentRequest) (*models.Comment, error) {
-	if _, err := s.taskService.GetTask(taskID); err != nil {
-		return nil, fmt.Errorf("task with ID %s not found", taskID)
+	if err := req.Validate(); err != nil {
+		return nil, err
+	}
+	if _, err := s.tasks.GetTask(taskID); err != nil {
+		return nil, err
 	}
 
-	s.mu.Lock()
-	defer s.mu.Unlock()
-
 	now := time.Now()
-	comment := &models.Comment{
+	comment := models.Comment{
 		ID:        uuid.New().String(),
 		TaskID:    taskID,
 		Author:    req.Author,
@@ -68,27 +61,16 @@ func (s *CommentService) AddComment(taskID string, req models.CreateCommentReque
 		CreatedAt: now,
 		UpdatedAt: now,
 	}
-
-	s.comments[taskID] = append(s.comments[taskID], comment)
-	return comment, nil
+	if err := s.repo.Save(comment); err != nil {
+		return nil, err
+	}
+	return &comment, nil
 }
 
 // DeleteComment removes a comment from a task
 func (s *CommentService) DeleteComment(taskID, commentID string) error {
-	if _, err := s.taskService.GetTask(taskID); err != nil {
-		return fmt.Errorf("task with ID %s not found", taskID)
+	if _, err := s.tasks.GetTask(taskID); err != nil {
+		return err
 	}
-
-	s.mu.Lock()
-	defer s.mu.Unlock()
-
-	comments := s.comments[taskID]
-	for i, c := range comments {
-		if c.ID == commentID {
-			s.comments[taskID] = append(comments[:i], comments[i+1:]...)
-			return nil
-		}
-	}
-
-	return fmt.Errorf("comment with ID %s not found on task %s", commentID, taskID)
+	return s.repo.Delete(taskID, commentID)
 }
