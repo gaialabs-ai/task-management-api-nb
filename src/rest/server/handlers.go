@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/cloudstreet-dev/REST-gRPC-in-33-Languages/code/go/internal/models"
+	"github.com/cloudstreet-dev/REST-gRPC-in-33-Languages/code/go/internal/pagination"
 	"github.com/cloudstreet-dev/REST-gRPC-in-33-Languages/code/go/internal/services"
 	"github.com/gin-gonic/gin"
 )
@@ -83,6 +84,21 @@ func (h *Handler) healthCheck(c *gin.Context) {
 	})
 }
 
+// abortValidation writes a 400 response when err is a pagination/filter
+// validation error and reports whether it did so.
+func abortValidation(c *gin.Context, err error) bool {
+	if !pagination.IsValidationError(err) {
+		return false
+	}
+	c.JSON(http.StatusBadRequest, models.ErrorResponse{
+		Error: models.ErrorDetail{
+			Code:    "VALIDATION_ERROR",
+			Message: err.Error(),
+		},
+	})
+	return true
+}
+
 // listTasks handles GET /tasks
 func (h *Handler) listTasks(c *gin.Context) {
 	var query models.ListTasksQuery
@@ -96,13 +112,11 @@ func (h *Handler) listTasks(c *gin.Context) {
 		return
 	}
 
-	// Set default page size if not provided
-	if query.PageSize == 0 {
-		query.PageSize = 20
-	}
-
 	response, err := h.taskService.ListTasks(c.Request.Context(), query)
 	if err != nil {
+		if abortValidation(c, err) {
+			return
+		}
 		c.JSON(http.StatusInternalServerError, models.ErrorResponse{
 			Error: models.ErrorDetail{
 				Code:    "INTERNAL_ERROR",
@@ -128,11 +142,19 @@ func (h *Handler) searchTasks(c *gin.Context) {
 		return
 	}
 
-	if query.PageSize == 0 {
-		query.PageSize = 20
+	response, err := h.taskService.SearchTasks(c.Request.Context(), query)
+	if err != nil {
+		if abortValidation(c, err) {
+			return
+		}
+		c.JSON(http.StatusInternalServerError, models.ErrorResponse{
+			Error: models.ErrorDetail{
+				Code:    "INTERNAL_ERROR",
+				Message: err.Error(),
+			},
+		})
+		return
 	}
-
-	response := h.taskService.SearchTasks(c.Request.Context(), query)
 	c.JSON(http.StatusOK, response)
 }
 
@@ -298,8 +320,22 @@ func (h *Handler) deleteTask(c *gin.Context) {
 func (h *Handler) listComments(c *gin.Context) {
 	taskID := c.Param("id")
 
-	response, err := h.commentService.ListComments(c.Request.Context(), taskID)
+	var query models.ListCommentsQuery
+	if err := c.ShouldBindQuery(&query); err != nil {
+		c.JSON(http.StatusBadRequest, models.ErrorResponse{
+			Error: models.ErrorDetail{
+				Code:    "VALIDATION_ERROR",
+				Message: err.Error(),
+			},
+		})
+		return
+	}
+
+	response, err := h.commentService.ListComments(c.Request.Context(), taskID, query)
 	if err != nil {
+		if abortValidation(c, err) {
+			return
+		}
 		c.JSON(http.StatusNotFound, models.ErrorResponse{
 			Error: models.ErrorDetail{
 				Code:    "NOT_FOUND",

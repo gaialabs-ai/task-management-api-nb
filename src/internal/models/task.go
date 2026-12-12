@@ -81,8 +81,9 @@ type UpdateTaskStatusRequest struct {
 
 // SearchTasksQuery represents query parameters for searching tasks
 type SearchTasksQuery struct {
-	Query    string `form:"q" binding:"required,min=1"`
-	PageSize int    `form:"page_size,default=20" binding:"min=1,max=100"`
+	Query     string `form:"q" binding:"required,min=1"`
+	PageSize  int    `form:"page_size,default=20" binding:"min=1,max=100"`
+	PageToken string `form:"page_token"`
 }
 
 // SearchTasksResponse represents the response for searching tasks
@@ -90,6 +91,8 @@ type SearchTasksResponse struct {
 	Tasks      []Task `json:"tasks"`
 	TotalCount int    `json:"total_count"`
 	Query      string `json:"query"`
+
+	NextPageToken string `json:"next_page_token,omitempty"`
 }
 
 // ListTasksQuery represents query parameters for listing tasks
@@ -100,6 +103,14 @@ type ListTasksQuery struct {
 	AssignedTo string     `form:"assigned_to"`
 	Tags       string     `form:"tags"`
 	SortOrder  SortOrder  `form:"sort_order"`
+
+	// Additional filters. Date bounds are RFC 3339 timestamps (inclusive).
+	Priority      TaskPriority `form:"priority"`
+	CreatedBy     string       `form:"created_by"`
+	CreatedAfter  string       `form:"created_after"`
+	CreatedBefore string       `form:"created_before"`
+	UpdatedAfter  string       `form:"updated_after"`
+	UpdatedBefore string       `form:"updated_before"`
 }
 
 // ListTasksResponse represents the response for listing tasks

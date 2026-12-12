@@ -11,6 +11,7 @@ import (
 
 	"github.com/cloudstreet-dev/REST-gRPC-in-33-Languages/code/go/internal/logging"
 	"github.com/cloudstreet-dev/REST-gRPC-in-33-Languages/code/go/internal/models"
+	"github.com/cloudstreet-dev/REST-gRPC-in-33-Languages/code/go/internal/pagination"
 )
 
 // newEmptyTaskService returns a service without the sample data.
@@ -145,6 +146,9 @@ func TestListTasksFiltersAndPagination(t *testing.T) {
 		wantTotal int
 		wantLen   int
 		wantNext  string
+
+		wantNextSet bool
+		wantErr     bool
 	}{
 		{name: "no filter", query: models.ListTasksQuery{PageSize: 20}, wantTotal: 3, wantLen: 3},
 		{name: "status", query: models.ListTasksQuery{PageSize: 20, Status: models.TaskStatusCompleted}, wantTotal: 1, wantLen: 1},
@@ -152,19 +156,28 @@ func TestListTasksFiltersAndPagination(t *testing.T) {
 		{name: "single tag", query: models.ListTasksQuery{PageSize: 20, Tags: "a"}, wantTotal: 2, wantLen: 2},
 		{name: "all tags required", query: models.ListTasksQuery{PageSize: 20, Tags: "a, b"}, wantTotal: 1, wantLen: 1},
 		{name: "no match", query: models.ListTasksQuery{PageSize: 20, Tags: "zzz"}, wantTotal: 0, wantLen: 0},
-		{name: "first page", query: models.ListTasksQuery{PageSize: 2}, wantTotal: 3, wantLen: 2, wantNext: "2"},
-		{name: "second page", query: models.ListTasksQuery{PageSize: 2, PageToken: "2"}, wantTotal: 3, wantLen: 1},
-		{name: "token beyond end", query: models.ListTasksQuery{PageSize: 2, PageToken: "10"}, wantTotal: 3, wantLen: 0},
-		{name: "non numeric token starts at beginning", query: models.ListTasksQuery{PageSize: 2, PageToken: "abc"}, wantTotal: 3, wantLen: 2, wantNext: "2"},
+		{name: "first page", query: models.ListTasksQuery{PageSize: 2}, wantTotal: 3, wantLen: 2, wantNextSet: true},
+		{name: "legacy integer token rejected", query: models.ListTasksQuery{PageSize: 2, PageToken: "2"}, wantErr: true},
+		{name: "garbage token rejected", query: models.ListTasksQuery{PageSize: 2, PageToken: "abc"}, wantErr: true},
+		{name: "oversized page size rejected", query: models.ListTasksQuery{PageSize: 101}, wantErr: true},
 		{name: "zero page size defaults", query: models.ListTasksQuery{}, wantTotal: 3, wantLen: 3},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			resp, err := s.ListTasks(ctx, tt.query)
+			if tt.wantErr {
+				if !pagination.IsValidationError(err) {
+					t.Fatalf("err = %v, want validation error", err)
+				}
+				return
+			}
 			if err != nil {
 				t.Fatal(err)
 			}
-			if resp.TotalCount != tt.wantTotal || len(resp.Tasks) != tt.wantLen || resp.NextPageToken != tt.wantNext {
+			if tt.wantNextSet != (resp.NextPageToken != "") {
+				t.Errorf("next token set = %v, want %v", resp.NextPageToken != "", tt.wantNextSet)
+			}
+			if resp.TotalCount != tt.wantTotal || len(resp.Tasks) != tt.wantLen || (!tt.wantNextSet && resp.NextPageToken != tt.wantNext) {
 				t.Errorf("got total=%d len=%d next=%q; want total=%d len=%d next=%q",
 					resp.TotalCount, len(resp.Tasks), resp.NextPageToken, tt.wantTotal, tt.wantLen, tt.wantNext)
 			}
@@ -342,7 +355,10 @@ func TestSearchTasks(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			resp := s.SearchTasks(ctx, tt.query)
+			resp, err := s.SearchTasks(ctx, tt.query)
+			if err != nil {
+				t.Fatal(err)
+			}
 			if resp.TotalCount != tt.wantTotal || len(resp.Tasks) != tt.wantLen || resp.Query != tt.query.Query {
 				t.Fatalf("got total=%d len=%d query=%q", resp.TotalCount, len(resp.Tasks), resp.Query)
 			}
@@ -405,12 +421,12 @@ func TestTaskServiceConcurrency(t *testing.T) {
 					t.Errorf("list: %v", err)
 				}
 				_ = s.GetStats(ctx)
-				_ = s.SearchTasks(ctx, models.SearchTasksQuery{Query: "w", PageSize: 5})
+				_, _ = s.SearchTasks(ctx, models.SearchTasksQuery{Query: "w", PageSize: 5})
 
 				if _, err := comments.AddComment(ctx, seedID, models.CreateCommentRequest{Author: "a", Body: "b"}); err != nil {
 					t.Errorf("add comment: %v", err)
 				}
-				if _, err := comments.ListComments(ctx, seedID); err != nil {
+				if _, err := comments.ListComments(ctx, seedID, models.ListCommentsQuery{}); err != nil {
 					t.Errorf("list comments: %v", err)
 				}
 
@@ -431,7 +447,7 @@ func TestTaskServiceConcurrency(t *testing.T) {
 	if stats.Total != wantTotal {
 		t.Errorf("total = %d, want %d", stats.Total, wantTotal)
 	}
-	list, err := comments.ListComments(ctx, seedID)
+	list, err := comments.ListComments(ctx, seedID, models.ListCommentsQuery{})
 	if err != nil || list.Total != workers*iterations {
 		t.Errorf("comments total = %v (err %v), want %d", list, err, workers*iterations)
 	}

@@ -9,6 +9,7 @@ import (
 
 	"github.com/cloudstreet-dev/REST-gRPC-in-33-Languages/code/go/internal/logging"
 	"github.com/cloudstreet-dev/REST-gRPC-in-33-Languages/code/go/internal/models"
+	"github.com/cloudstreet-dev/REST-gRPC-in-33-Languages/code/go/internal/pagination"
 	"github.com/google/uuid"
 )
 
@@ -27,30 +28,41 @@ func NewCommentService(taskService *TaskService) *CommentService {
 	}
 }
 
-// ListComments returns all comments for a task, sorted by creation time
-func (s *CommentService) ListComments(ctx context.Context, taskID string) (*models.ListCommentsResponse, error) {
+// ListComments returns a page of comments for a task, sorted by creation time
+// (ties broken by ID).
+func (s *CommentService) ListComments(ctx context.Context, taskID string, query models.ListCommentsQuery) (*models.ListCommentsResponse, error) {
 	if _, err := s.taskService.GetTask(ctx, taskID); err != nil {
 		return nil, fmt.Errorf("task with ID %s not found", taskID)
 	}
-
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
 	comments := s.comments[taskID]
-	result := make([]models.Comment, 0, len(comments))
+	all := make([]models.Comment, 0, len(comments))
 	for _, c := range comments {
-		result = append(result, *c)
+		all = append(all, *c)
 	}
 
-	logging.FromContext(ctx).Debug("comments listed", "task_id", taskID, "total", len(result))
-
-	sort.Slice(result, func(i, j int) bool {
-		return result[i].CreatedAt.Before(result[j].CreatedAt)
+	sort.Slice(all, func(i, j int) bool {
+		if !all[i].CreatedAt.Equal(all[j].CreatedAt) {
+			return all[i].CreatedAt.Before(all[j].CreatedAt)
+		}
+		return all[i].ID < all[j].ID
 	})
 
+	page, err := pagination.Paginate(all, query.PageSize, query.PageToken, pagination.Fingerprint("comments", taskID),
+		func(c models.Comment) string { return c.ID })
+	if err != nil {
+		logging.FromContext(ctx).Warn("comment list rejected", "task_id", taskID, "error", err)
+		return nil, err
+	}
+
+	logging.FromContext(ctx).Debug("comments listed", "task_id", taskID, "total", page.Total, "returned", len(page.Items))
+
 	return &models.ListCommentsResponse{
-		Comments: result,
-		Total:    len(result),
+		Comments:      page.Items,
+		Total:         page.Total,
+		NextPageToken: page.NextToken,
 	}, nil
 }
 

@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -176,10 +177,9 @@ func TestListTasksPagination(t *testing.T) {
 		if resp.NextPageToken == "" {
 			break
 		}
-		// page_token is the integer offset of the next page.
-		wantToken := fmt.Sprintf("%d", pages*2)
-		if resp.NextPageToken != wantToken {
-			t.Fatalf("next_page_token = %q, want %q", resp.NextPageToken, wantToken)
+		// page_token is opaque: it must not be a bare integer offset.
+		if _, err := strconv.Atoi(resp.NextPageToken); err == nil {
+			t.Fatalf("next_page_token = %q must be opaque", resp.NextPageToken)
 		}
 		token = resp.NextPageToken
 		if pages > total {

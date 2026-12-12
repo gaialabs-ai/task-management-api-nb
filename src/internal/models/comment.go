@@ -24,4 +24,12 @@ type CreateCommentRequest struct {
 type ListCommentsResponse struct {
 	Comments []Comment `json:"comments"`
 	Total    int       `json:"total"`
+
+	NextPageToken string `json:"next_page_token,omitempty"`
+}
+
+// ListCommentsQuery represents query parameters for listing comments
+type ListCommentsQuery struct {
+	PageSize  int    `form:"page_size,default=20" binding:"min=1,max=100"`
+	PageToken string `form:"page_token"`
 }
