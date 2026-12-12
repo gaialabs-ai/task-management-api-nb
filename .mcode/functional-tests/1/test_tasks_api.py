@@ -237,3 +237,21 @@ def test_repeated_reads_are_stable(task):
     a = requests.get(API + "/" + task["id"], timeout=T).json()
     b = requests.get(API + "/" + task["id"], timeout=T).json()
     assert a == b
+
+
+def test_empty_list_null_and_search_empty_array():
+    r = requests.get(API, params={"status": "on_hold", "priority": "low"}, timeout=T)
+    assert r.status_code == 200
+    assert r.json()["tasks"] is None and r.json()["total_count"] == 0
+    s = requests.get(API + "/search", params={"q": "zzzqqq_nomatch"}, timeout=T)
+    assert s.status_code == 200 and s.json()["tasks"] == []
+
+
+@pytest.mark.parametrize("p,msg", [
+    ({"status": "bogus"}, "must be one of: pending, in_progress, completed, cancelled, on_hold"),
+    ({"sort_order": "x"}, "must be one of: created_at_asc, created_at_desc, due_date_asc, due_date_desc, priority_asc, priority_desc"),
+])
+def test_enum_error_messages_unchanged(p, msg):
+    r = requests.get(API, params=p, timeout=T)
+    assert r.status_code == 400
+    assert msg in r.json()["error"]["message"]
