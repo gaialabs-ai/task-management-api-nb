@@ -66,9 +66,17 @@ func TestListTasksPagedOrderMatchesUnpaged(t *testing.T) {
 func TestListTasksDueDateNilLastAndPriorityTieBreak(t *testing.T) {
 	s := newEmptyTaskService()
 	now := time.Now()
-	mustCreate(t, s, models.CreateTaskRequest{Title: "nodue"})
-	mustCreate(t, s, models.CreateTaskRequest{Title: "late", DueDate: ptrTime(now.Add(48 * time.Hour))})
-	mustCreate(t, s, models.CreateTaskRequest{Title: "soon", DueDate: ptrTime(now.Add(time.Hour))})
+	created := []*models.Task{
+		mustCreate(t, s, models.CreateTaskRequest{Title: "nodue"}),
+		mustCreate(t, s, models.CreateTaskRequest{Title: "late", DueDate: ptrTime(now.Add(48 * time.Hour))}),
+		mustCreate(t, s, models.CreateTaskRequest{Title: "soon", DueDate: ptrTime(now.Add(time.Hour))}),
+	}
+	// Pin distinct creation times so the tie-break does not depend on clock resolution.
+	s.mu.Lock()
+	for i, task := range created {
+		s.tasks[task.ID].CreatedAt = now.Add(time.Duration(i) * time.Minute)
+	}
+	s.mu.Unlock()
 
 	for _, tt := range []struct {
 		order models.SortOrder
@@ -85,7 +93,7 @@ func TestListTasksDueDateNilLastAndPriorityTieBreak(t *testing.T) {
 
 	// Equal priority falls back to creation order.
 	got := pageAll(t, s, models.ListTasksQuery{PageSize: 2, SortOrder: models.SortOrderPriorityDesc})
-	if got[0] != "nodue" || got[1] != "late" || got[2] != "soon" {
+	if len(got) != 3 || got[0] != "nodue" || got[1] != "late" || got[2] != "soon" {
 		t.Errorf("priority tie-break: %v", got)
 	}
 }
@@ -206,5 +214,33 @@ func TestListCommentsPaging(t *testing.T) {
 	}
 	if _, err := cs.ListComments(ctx, taskID, models.ListCommentsQuery{PageSize: -3}); !pagination.IsValidationError(err) {
 		t.Errorf("err = %v", err)
+	}
+}
+
+func TestDueDateLess(t *testing.T) {
+	now := time.Now()
+	early, late := now, now.Add(time.Hour)
+	withDue := func(d *time.Time) *models.Task { return &models.Task{DueDate: d} }
+
+	tests := []struct {
+		name         string
+		a, b         *models.Task
+		asc          bool
+		less, decide bool
+	}{
+		{"both nil", withDue(nil), withDue(nil), true, false, false},
+		{"a nil sorts last", withDue(nil), withDue(&early), true, false, true},
+		{"b nil sorts last", withDue(&early), withDue(nil), false, true, true},
+		{"equal", withDue(&early), withDue(&early), true, false, false},
+		{"asc earlier first", withDue(&early), withDue(&late), true, true, true},
+		{"desc later first", withDue(&late), withDue(&early), false, true, true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			less, decided := dueDateLess(tt.a, tt.b, tt.asc)
+			if less != tt.less || decided != tt.decide {
+				t.Errorf("got (%v,%v), want (%v,%v)", less, decided, tt.less, tt.decide)
+			}
+		})
 	}
 }

@@ -151,3 +151,19 @@ func TestPaginateStableUnderConcurrentChanges(t *testing.T) {
 		t.Errorf("beyond end: %+v", next)
 	}
 }
+
+func TestValidationErrorMessageAndDetection(t *testing.T) {
+	err := NewValidationError("page_size", "must be positive")
+	if got, want := err.Error(), "invalid page_size: must be positive"; got != want {
+		t.Errorf("Error() = %q, want %q", got, want)
+	}
+	if !IsValidationError(err) {
+		t.Error("IsValidationError(direct) = false")
+	}
+	if !IsValidationError(fmt.Errorf("wrapped: %w", err)) {
+		t.Error("IsValidationError(wrapped) = false")
+	}
+	if IsValidationError(fmt.Errorf("other")) {
+		t.Error("IsValidationError(other) = true")
+	}
+}

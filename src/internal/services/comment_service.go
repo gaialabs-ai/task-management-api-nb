@@ -34,12 +34,6 @@ func (s *CommentService) ListComments(ctx context.Context, taskID string, query 
 	if _, err := s.taskService.GetTask(ctx, taskID); err != nil {
 		return nil, fmt.Errorf("task with ID %s not found", taskID)
 	}
-	pageSize, err := pagination.NormalizePageSize(query.PageSize)
-	if err != nil {
-		logging.FromContext(ctx).Warn("comment list rejected", "task_id", taskID, "error", err)
-		return nil, err
-	}
-
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
@@ -56,7 +50,7 @@ func (s *CommentService) ListComments(ctx context.Context, taskID string, query 
 		return all[i].ID < all[j].ID
 	})
 
-	page, err := pagination.Paginate(all, pageSize, query.PageToken, pagination.Fingerprint("comments", taskID),
+	page, err := pagination.Paginate(all, query.PageSize, query.PageToken, pagination.Fingerprint("comments", taskID),
 		func(c models.Comment) string { return c.ID })
 	if err != nil {
 		logging.FromContext(ctx).Warn("comment list rejected", "task_id", taskID, "error", err)

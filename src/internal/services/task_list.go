@@ -20,12 +20,6 @@ func (s *TaskService) ListTasks(ctx context.Context, query models.ListTasksQuery
 		logging.FromContext(ctx).Warn("task list rejected", "error", err)
 		return nil, err
 	}
-	pageSize, err := pagination.NormalizePageSize(query.PageSize)
-	if err != nil {
-		logging.FromContext(ctx).Warn("task list rejected", "error", err)
-		return nil, err
-	}
-
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
@@ -37,7 +31,7 @@ func (s *TaskService) ListTasks(ctx context.Context, query models.ListTasksQuery
 	tasks = filterTasks(tasks, query, filter)
 	sortTasks(tasks, query.SortOrder)
 
-	page, err := pagination.Paginate(tasks, pageSize, query.PageToken, taskFingerprint(query),
+	page, err := pagination.Paginate(tasks, query.PageSize, query.PageToken, taskFingerprint(query),
 		func(t *models.Task) string { return t.ID })
 	if err != nil {
 		logging.FromContext(ctx).Warn("task list rejected", "error", err)
@@ -52,7 +46,7 @@ func (s *TaskService) ListTasks(ctx context.Context, query models.ListTasksQuery
 	logging.FromContext(ctx).Debug("tasks listed",
 		"total_count", page.Total,
 		"returned", len(paginatedTasks),
-		"page_size", pageSize,
+		"page_size", query.PageSize,
 	)
 
 	return &models.ListTasksResponse{
@@ -67,12 +61,6 @@ func (s *TaskService) ListTasks(ctx context.Context, query models.ListTasksQuery
 // matches first, then description, then tags), ties broken by ID, paginated
 // with opaque page tokens.
 func (s *TaskService) SearchTasks(ctx context.Context, query models.SearchTasksQuery) (*models.SearchTasksResponse, error) {
-	pageSize, err := pagination.NormalizePageSize(query.PageSize)
-	if err != nil {
-		logging.FromContext(ctx).Warn("task search rejected", "error", err)
-		return nil, err
-	}
-
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
@@ -109,7 +97,7 @@ func (s *TaskService) SearchTasks(ctx context.Context, query models.SearchTasksQ
 		return matches[i].task.ID < matches[j].task.ID
 	})
 
-	page, err := pagination.Paginate(matches, pageSize, query.PageToken, pagination.Fingerprint("search", q),
+	page, err := pagination.Paginate(matches, query.PageSize, query.PageToken, pagination.Fingerprint("search", q),
 		func(m scored) string { return m.task.ID })
 	if err != nil {
 		logging.FromContext(ctx).Warn("task search rejected", "error", err)

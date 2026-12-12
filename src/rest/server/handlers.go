@@ -112,11 +112,6 @@ func (h *Handler) listTasks(c *gin.Context) {
 		return
 	}
 
-	// Set default page size if not provided
-	if query.PageSize == 0 {
-		query.PageSize = 20
-	}
-
 	response, err := h.taskService.ListTasks(c.Request.Context(), query)
 	if err != nil {
 		if abortValidation(c, err) {
@@ -145,10 +140,6 @@ func (h *Handler) searchTasks(c *gin.Context) {
 			},
 		})
 		return
-	}
-
-	if query.PageSize == 0 {
-		query.PageSize = 20
 	}
 
 	response, err := h.taskService.SearchTasks(c.Request.Context(), query)
