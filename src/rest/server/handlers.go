@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/cloudstreet-dev/REST-gRPC-in-33-Languages/code/go/internal/audit"
 	"github.com/cloudstreet-dev/REST-gRPC-in-33-Languages/code/go/internal/models"
 	"github.com/cloudstreet-dev/REST-gRPC-in-33-Languages/code/go/internal/pagination"
 	"github.com/cloudstreet-dev/REST-gRPC-in-33-Languages/code/go/internal/services"
@@ -20,6 +21,7 @@ import (
 type Handler struct {
 	taskService    *services.TaskService
 	commentService *services.CommentService
+	auditStore     audit.AuditStore
 	startedAt      time.Time
 }
 
@@ -28,6 +30,7 @@ func NewHandler(taskService *services.TaskService) *Handler {
 	return &Handler{
 		taskService:    taskService,
 		commentService: services.NewCommentService(taskService),
+		auditStore:     taskService.AuditStore(),
 		startedAt:      time.Now(),
 	}
 }
@@ -51,10 +54,14 @@ func (h *Handler) RegisterRoutes(router *gin.Engine) {
 			tasks.PATCH("/:id/status", h.updateTaskStatus)
 			tasks.DELETE("/:id", h.deleteTask)
 
+			tasks.GET("/:id/history", h.taskHistory)
+
 			tasks.GET("/:id/comments", h.listComments)
 			tasks.POST("/:id/comments", h.addComment)
 			tasks.DELETE("/:id/comments/:commentId", h.deleteComment)
 		}
+
+		v1.GET("/audit-events", h.listAuditEvents)
 	}
 }
 
@@ -386,4 +393,51 @@ func (h *Handler) deleteComment(c *gin.Context) {
 	}
 
 	c.Status(http.StatusNoContent)
+}
+
+// bindAuditQuery binds and validates the audit query parameters, writing the
+// 400 response itself on failure.
+func bindAuditQuery(c *gin.Context) (audit.ListEventsQuery, audit.Filter, bool) {
+	var query audit.ListEventsQuery
+	if err := c.ShouldBindQuery(&query); err != nil {
+		respondListError(c, &models.ValidationError{Message: err.Error()})
+		return query, audit.Filter{}, false
+	}
+	filter, err := query.Validate()
+	if err != nil {
+		respondListError(c, err)
+		return query, audit.Filter{}, false
+	}
+	return query, filter, true
+}
+
+// taskHistory handles GET /tasks/:id/history. It does not require the task to
+// still exist: events outlive deleted tasks.
+func (h *Handler) taskHistory(c *gin.Context) {
+	query, filter, ok := bindAuditQuery(c)
+	if !ok {
+		return
+	}
+
+	response, err := h.auditStore.ListByTask(c.Param("id"), filter, query.PageSize, query.PageToken)
+	if err != nil {
+		respondListError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, response)
+}
+
+// listAuditEvents handles GET /audit-events
+func (h *Handler) listAuditEvents(c *gin.Context) {
+	query, filter, ok := bindAuditQuery(c)
+	if !ok {
+		return
+	}
+
+	response, err := h.auditStore.List(filter, query.PageSize, query.PageToken)
+	if err != nil {
+		respondListError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, response)
 }
