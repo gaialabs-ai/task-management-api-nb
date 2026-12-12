@@ -127,16 +127,7 @@ func Struct(s any) error {
 // Var validates a single value against a validator tag expression, reporting
 // failures against the given field name.
 func Var(field string, value any, tag string) error {
-	err := get().Var(value, tag)
-	var verrs validator.ValidationErrors
-	if errors.As(err, &verrs) {
-		fields := make([]apperrors.FieldError, 0, len(verrs))
-		for _, fe := range verrs {
-			fields = append(fields, apperrors.FieldError{Field: field, Message: message(fe)})
-		}
-		return apperrors.NewValidationError(fields...)
-	}
-	return err
+	return translate(get().Var(value, tag), func(validator.FieldError) string { return field })
 }
 
 // UUID validates that value is a well-formed UUID (used for :id/:commentId).
@@ -147,6 +138,11 @@ func UUID(field, value string) error {
 // Translate converts validator errors into an *apperrors.ValidationError.
 // Errors of other types are returned unchanged; nil stays nil.
 func Translate(err error) error {
+	return translate(err, fieldName)
+}
+
+// translate maps validator failures to field errors, naming each field with name.
+func translate(err error, name func(validator.FieldError) string) error {
 	if err == nil {
 		return nil
 	}
@@ -156,7 +152,7 @@ func Translate(err error) error {
 	}
 	fields := make([]apperrors.FieldError, 0, len(verrs))
 	for _, fe := range verrs {
-		fields = append(fields, apperrors.FieldError{Field: fieldName(fe), Message: message(fe)})
+		fields = append(fields, apperrors.FieldError{Field: name(fe), Message: message(fe)})
 	}
 	return apperrors.NewValidationError(fields...)
 }
