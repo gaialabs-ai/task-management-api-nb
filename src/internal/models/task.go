@@ -164,7 +164,13 @@ func (q ListTasksQuery) Validate() (*TaskFilters, error) {
 		}
 		f.Priorities = append(f.Priorities, pr)
 	}
-	f.Tags = splitList(q.Tags)
+	// Blank entries are kept (and must match) to preserve origin semantics:
+	// "go," requires a task tagged both "go" and "".
+	if q.Tags != "" {
+		for _, tag := range strings.Split(q.Tags, ",") {
+			f.Tags = append(f.Tags, strings.TrimSpace(tag))
+		}
+	}
 
 	var err error
 	if f.DueAfter, err = parseFilterTime("due_after", q.DueAfter, false); err != nil {

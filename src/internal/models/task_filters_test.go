@@ -52,3 +52,14 @@ func TestDateOnlyBeforeFiltersAreInclusiveOfNamedDay(t *testing.T) {
 	assert.False(t, f.Matches(&Task{DueDate: &nextDay, CreatedAt: sameDay}))
 	assert.False(t, f.Matches(&Task{DueDate: &sameDay, CreatedAt: nextDay}))
 }
+
+func TestTagsFilterKeepsBlankEntries(t *testing.T) {
+	for _, tags := range []string{"go,", " "} {
+		f, err := ListTasksQuery{Tags: tags}.Validate()
+		require.NoError(t, err)
+		assert.False(t, f.Matches(&Task{Tags: []string{"go"}}), "tags=%q", tags)
+	}
+	f, err := ListTasksQuery{}.Validate()
+	require.NoError(t, err)
+	assert.True(t, f.Matches(&Task{Tags: []string{"go"}}))
+}
