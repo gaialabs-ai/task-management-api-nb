@@ -1,8 +1,96 @@
 package models
 
 import (
+	"fmt"
+	"strings"
 	"time"
+	"unicode/utf8"
 )
+
+// Validation limits shared by models, handlers and tests.
+const (
+	MinTitleLength       = 1
+	MaxTitleLength       = 200
+	MaxDescriptionLength = 5000
+	MaxTags              = 20
+	MaxTagLength         = 50
+	MinPageSize          = 1
+	MaxPageSize          = 100
+	DefaultPageSize      = 20
+)
+
+// FieldError describes a validation failure for a single request field.
+type FieldError struct {
+	Field   string `json:"field"`
+	Message string `json:"message"`
+}
+
+// ValidationErrors is a collection of field-level validation failures.
+type ValidationErrors []FieldError
+
+// Error implements the error interface.
+func (v ValidationErrors) Error() string {
+	parts := make([]string, 0, len(v))
+	for _, fe := range v {
+		parts = append(parts, fe.Field+": "+fe.Message)
+	}
+	return strings.Join(parts, "; ")
+}
+
+// OrNil returns nil when there are no errors, otherwise the errors themselves.
+func (v ValidationErrors) OrNil() error {
+	if len(v) == 0 {
+		return nil
+	}
+	return v
+}
+
+func (v *ValidationErrors) add(field, format string, args ...interface{}) {
+	*v = append(*v, FieldError{Field: field, Message: fmt.Sprintf(format, args...)})
+}
+
+func isBlank(s string) bool { return strings.TrimSpace(s) == "" }
+
+func validateTitle(errs *ValidationErrors, field, title string) {
+	switch {
+	case isBlank(title):
+		errs.add(field, "must not be blank")
+	case utf8.RuneCountInString(title) < MinTitleLength || utf8.RuneCountInString(title) > MaxTitleLength:
+		errs.add(field, "must be between %d and %d characters", MinTitleLength, MaxTitleLength)
+	}
+}
+
+func validateDescription(errs *ValidationErrors, desc string) {
+	if utf8.RuneCountInString(desc) > MaxDescriptionLength {
+		errs.add("description", "must be at most %d characters", MaxDescriptionLength)
+	}
+}
+
+func validateTags(errs *ValidationErrors, tags []string) {
+	if len(tags) > MaxTags {
+		errs.add("tags", "must contain at most %d tags", MaxTags)
+	}
+	for i, t := range tags {
+		field := fmt.Sprintf("tags[%d]", i)
+		if isBlank(t) {
+			errs.add(field, "must not be blank")
+		} else if utf8.RuneCountInString(t) > MaxTagLength {
+			errs.add(field, "must be at most %d characters", MaxTagLength)
+		}
+	}
+}
+
+func validateDueDate(errs *ValidationErrors, d *time.Time) {
+	if d != nil && d.IsZero() {
+		errs.add("due_date", "must be a valid date")
+	}
+}
+
+func validatePageSize(errs *ValidationErrors, n int) {
+	if n < MinPageSize || n > MaxPageSize {
+		errs.add("page_size", "must be between %d and %d", MinPageSize, MaxPageSize)
+	}
+}
 
 // TaskStatus represents the current state of a task
 type TaskStatus string
@@ -36,6 +124,17 @@ const (
 	SortOrderPriorityAsc   SortOrder = "priority_asc"
 	SortOrderPriorityDesc  SortOrder = "priority_desc"
 )
+
+// IsValid reports whether the sort order is a known value.
+func (o SortOrder) IsValid() bool {
+	switch o {
+	case SortOrderCreatedAtAsc, SortOrderCreatedAtDesc, SortOrderDueDateAsc,
+		SortOrderDueDateDesc, SortOrderPriorityAsc, SortOrderPriorityDesc:
+		return true
+	default:
+		return false
+	}
+}
 
 // Task represents a task in the system
 type Task struct {
@@ -163,4 +262,71 @@ func (p TaskPriority) GetValue() int {
 	default:
 		return 2
 	}
+}
+
+// Validate checks the create request. An empty priority is allowed and means the default.
+func (r CreateTaskRequest) Validate() error {
+	var errs ValidationErrors
+	validateTitle(&errs, "title", r.Title)
+	validateDescription(&errs, r.Description)
+	if r.Priority != "" && !r.Priority.IsValid() {
+		errs.add("priority", "must be one of: low, medium, high, critical")
+	}
+	validateTags(&errs, r.Tags)
+	validateDueDate(&errs, r.DueDate)
+	return errs.OrNil()
+}
+
+// Validate checks the update request; only provided fields are validated.
+func (r UpdateTaskRequest) Validate() error {
+	var errs ValidationErrors
+	if r.Title != nil {
+		validateTitle(&errs, "title", *r.Title)
+	}
+	if r.Description != nil {
+		validateDescription(&errs, *r.Description)
+	}
+	if r.Status != nil && !r.Status.IsValid() {
+		errs.add("status", "must be one of: pending, in_progress, completed, cancelled, on_hold")
+	}
+	if r.Priority != nil && !r.Priority.IsValid() {
+		errs.add("priority", "must be one of: low, medium, high, critical")
+	}
+	validateTags(&errs, r.Tags)
+	validateDueDate(&errs, r.DueDate)
+	return errs.OrNil()
+}
+
+// Validate checks the status update request.
+func (r UpdateTaskStatusRequest) Validate() error {
+	var errs ValidationErrors
+	if r.Status == "" {
+		errs.add("status", "is required")
+	} else if !r.Status.IsValid() {
+		errs.add("status", "must be one of: pending, in_progress, completed, cancelled, on_hold")
+	}
+	return errs.OrNil()
+}
+
+// Validate checks the list query. Empty status and sort_order mean "no filter"/default.
+func (q ListTasksQuery) Validate() error {
+	var errs ValidationErrors
+	validatePageSize(&errs, q.PageSize)
+	if q.Status != "" && !q.Status.IsValid() {
+		errs.add("status", "must be one of: pending, in_progress, completed, cancelled, on_hold")
+	}
+	if q.SortOrder != "" && !q.SortOrder.IsValid() {
+		errs.add("sort_order", "must be one of: created_at_asc, created_at_desc, due_date_asc, due_date_desc, priority_asc, priority_desc")
+	}
+	return errs.OrNil()
+}
+
+// Validate checks the search query.
+func (q SearchTasksQuery) Validate() error {
+	var errs ValidationErrors
+	if isBlank(q.Query) {
+		errs.add("q", "must not be blank")
+	}
+	validatePageSize(&errs, q.PageSize)
+	return errs.OrNil()
 }
