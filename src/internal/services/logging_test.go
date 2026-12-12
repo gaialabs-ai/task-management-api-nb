@@ -111,3 +111,62 @@ func TestServices_WorkWithoutContextLogger(t *testing.T) {
 	require.NoError(t, err)
 	assert.NotEmpty(t, task.ID)
 }
+
+func TestUpdateTask_RejectionLogs(t *testing.T) {
+	ts := services.NewTaskService()
+
+	t.Run("not found", func(t *testing.T) {
+		var buf bytes.Buffer
+		ctx := ctxWithBuffer(&buf, "req-upd-nf")
+		_, err := ts.UpdateTask(ctx, "missing-id", models.UpdateTaskRequest{})
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "not found")
+		rec := find(logRecords(t, &buf), "task not found")
+		require.NotNil(t, rec)
+		assert.Equal(t, "DEBUG", rec["level"])
+		assert.Equal(t, "missing-id", rec["task_id"])
+		assert.Equal(t, "req-upd-nf", rec["request_id"])
+	})
+
+	task, err := ts.CreateTask(context.Background(), models.CreateTaskRequest{Title: "t"})
+	require.NoError(t, err)
+
+	t.Run("invalid status", func(t *testing.T) {
+		var buf bytes.Buffer
+		ctx := ctxWithBuffer(&buf, "req-upd-st")
+		bad := models.TaskStatus("bogus")
+		_, err := ts.UpdateTask(ctx, task.ID, models.UpdateTaskRequest{Status: &bad})
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "invalid status")
+		rec := find(logRecords(t, &buf), "task update rejected")
+		require.NotNil(t, rec)
+		assert.Equal(t, "INFO", rec["level"])
+		assert.Equal(t, "invalid_status", rec["reason"])
+		assert.Equal(t, task.ID, rec["task_id"])
+	})
+
+	t.Run("invalid priority", func(t *testing.T) {
+		var buf bytes.Buffer
+		ctx := ctxWithBuffer(&buf, "req-upd-pr")
+		bad := models.TaskPriority("bogus")
+		_, err := ts.UpdateTask(ctx, task.ID, models.UpdateTaskRequest{Priority: &bad})
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "invalid priority")
+		rec := find(logRecords(t, &buf), "task update rejected")
+		require.NotNil(t, rec)
+		assert.Equal(t, "invalid_priority", rec["reason"])
+		assert.Equal(t, task.ID, rec["task_id"])
+	})
+
+	t.Run("description and priority applied", func(t *testing.T) {
+		var buf bytes.Buffer
+		ctx := ctxWithBuffer(&buf, "req-upd-ok")
+		desc := "new desc"
+		prio := models.TaskPriorityHigh
+		got, err := ts.UpdateTask(ctx, task.ID, models.UpdateTaskRequest{Description: &desc, Priority: &prio})
+		require.NoError(t, err)
+		assert.Equal(t, desc, got.Description)
+		assert.Equal(t, prio, got.Priority)
+		assert.NotContains(t, buf.String(), desc)
+	})
+}
