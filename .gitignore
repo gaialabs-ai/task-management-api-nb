@@ -1,0 +1,19 @@
+# Go build output
+src/server
+*.exe
+*.test
+*.out
+coverage.out
+
+# Test tooling
+.venv/
+venv/
+__pycache__/
+.pytest_cache/
+*.pyc
+*.pyo
+
+# Env / IDE
+.env
+.idea/
+.vscode/
