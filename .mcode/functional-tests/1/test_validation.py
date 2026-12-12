@@ -1,8 +1,9 @@
+import os
 import uuid
 import pytest
 import requests
 
-BASE = "http://localhost:8080"
+BASE = os.environ.get("BASE_URL", "http://localhost:8080").rstrip("/")
 API = BASE + "/api/v1"
 T = 10
 NOID = str(uuid.uuid4())
