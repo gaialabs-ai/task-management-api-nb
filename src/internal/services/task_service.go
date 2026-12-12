@@ -118,6 +118,12 @@ func (s *TaskService) ListTasks(ctx context.Context, query models.ListTasksQuery
 	}, nil
 }
 
+// taskNotFound logs the miss and returns the standard not-found error.
+func taskNotFound(ctx context.Context, id string) error {
+	logging.FromContext(ctx).Warn("task not found", "task_id", id)
+	return fmt.Errorf("task with ID %s not found", id)
+}
+
 // GetTask retrieves a task by ID
 func (s *TaskService) GetTask(ctx context.Context, id string) (*models.Task, error) {
 	s.mu.RLock()
@@ -125,8 +131,7 @@ func (s *TaskService) GetTask(ctx context.Context, id string) (*models.Task, err
 
 	task, exists := s.tasks[id]
 	if !exists {
-		logging.FromContext(ctx).Warn("task not found", "task_id", id)
-		return nil, fmt.Errorf("task with ID %s not found", id)
+		return nil, taskNotFound(ctx, id)
 	}
 
 	logging.FromContext(ctx).Debug("task retrieved", "task_id", id)
@@ -184,8 +189,7 @@ func (s *TaskService) UpdateTask(ctx context.Context, id string, req models.Upda
 
 	task, exists := s.tasks[id]
 	if !exists {
-		logging.FromContext(ctx).Warn("task not found", "task_id", id)
-		return nil, fmt.Errorf("task with ID %s not found", id)
+		return nil, taskNotFound(ctx, id)
 	}
 
 	// Update fields if provided
@@ -344,8 +348,7 @@ func (s *TaskService) DeleteTask(ctx context.Context, id string) error {
 	defer s.mu.Unlock()
 
 	if _, exists := s.tasks[id]; !exists {
-		logging.FromContext(ctx).Warn("task not found", "task_id", id)
-		return fmt.Errorf("task with ID %s not found", id)
+		return taskNotFound(ctx, id)
 	}
 
 	delete(s.tasks, id)
