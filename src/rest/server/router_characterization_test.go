@@ -662,9 +662,10 @@ func TestCharacterization_UpdateTask_CompletedAtNotClearedWhenReopened(t *testin
 	assert.NotNil(t, task.CompletedAt, "completed_at is currently never cleared")
 }
 
-func TestCharacterization_UpdateTask_PartialApplicationOnValidationFailure(t *testing.T) {
-	// Quirk pinned on purpose: fields applied before the failing one are kept
-	// even though the request returns 400.
+func TestUpdateTask_NoPartialApplicationOnValidationFailure(t *testing.T) {
+	// Deliberate change from origin (which kept fields applied before the
+	// failing one): a rejected update must leave the task untouched so it
+	// agrees with the audit trail, which records no event for it.
 	r := newRouter()
 	id := taskIDByTitle(t, r, seedTitle1)
 	w := do(r, http.MethodPut, "/api/v1/tasks/"+id, `{"title":"Changed","priority":"urgent"}`)
@@ -672,7 +673,7 @@ func TestCharacterization_UpdateTask_PartialApplicationOnValidationFailure(t *te
 	assert.Equal(t, "invalid priority: urgent", e.Error.Message)
 
 	got := decodeBody[models.Task](t, do(r, http.MethodGet, "/api/v1/tasks/"+id, ""))
-	assert.Equal(t, "Changed", got.Title)
+	assert.Equal(t, seedTitle1, got.Title)
 	assert.Equal(t, models.TaskPriorityHigh, got.Priority)
 }
 

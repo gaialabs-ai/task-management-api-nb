@@ -127,7 +127,8 @@ type ValidationError struct {
 
 func (e *ValidationError) Error() string { return e.Message }
 
-func validationErrorf(format string, args ...interface{}) error {
+// ValidationErrorf builds a *ValidationError from a format string.
+func ValidationErrorf(format string, args ...interface{}) error {
 	return &ValidationError{Message: fmt.Sprintf(format, args...)}
 }
 
@@ -152,10 +153,10 @@ func (q ListTasksQuery) Validate() (*TaskFilters, error) {
 	f := &TaskFilters{AssignedTo: q.AssignedTo, CreatedBy: q.CreatedBy}
 
 	var err error
-	if f.Statuses, err = parseEnumList("status", string(q.Status), func(v TaskStatus) bool { return v.IsValid() }); err != nil {
+	if f.Statuses, err = ParseEnumList("status", string(q.Status), func(v TaskStatus) bool { return v.IsValid() }); err != nil {
 		return nil, err
 	}
-	if f.Priorities, err = parseEnumList("priority", q.Priority, func(v TaskPriority) bool { return v.IsValid() }); err != nil {
+	if f.Priorities, err = ParseEnumList("priority", q.Priority, func(v TaskPriority) bool { return v.IsValid() }); err != nil {
 		return nil, err
 	}
 	// Blank entries are kept (and must match) to preserve origin semantics:
@@ -177,21 +178,21 @@ func (q ListTasksQuery) Validate() (*TaskFilters, error) {
 		{"created_after", q.CreatedAfter, false, &f.CreatedAfter},
 		{"created_before", q.CreatedBefore, true, &f.CreatedBefore},
 	} {
-		if *tf.dst, err = parseFilterTime(tf.name, tf.raw, tf.endOfDay); err != nil {
+		if *tf.dst, err = ParseFilterTime(tf.name, tf.raw, tf.endOfDay); err != nil {
 			return nil, err
 		}
 	}
 	if f.DueAfter != nil && f.DueBefore != nil && f.DueAfter.After(*f.DueBefore) {
-		return nil, validationErrorf("due_after must not be later than due_before")
+		return nil, ValidationErrorf("due_after must not be later than due_before")
 	}
 	if f.CreatedAfter != nil && f.CreatedBefore != nil && f.CreatedAfter.After(*f.CreatedBefore) {
-		return nil, validationErrorf("created_after must not be later than created_before")
+		return nil, ValidationErrorf("created_after must not be later than created_before")
 	}
 	return f, nil
 }
 
-// splitList splits a comma-separated value, trimming blanks and dropping empties.
-func splitList(s string) []string {
+// SplitList splits a comma-separated value, trimming blanks and dropping empties.
+func SplitList(s string) []string {
 	var out []string
 	for _, part := range strings.Split(s, ",") {
 		if part = strings.TrimSpace(part); part != "" {
@@ -201,24 +202,24 @@ func splitList(s string) []string {
 	return out
 }
 
-// parseEnumList splits a comma-separated value into enum values, rejecting any
+// ParseEnumList splits a comma-separated value into enum values, rejecting any
 // value for which valid returns false.
-func parseEnumList[T ~string](name, raw string, valid func(T) bool) ([]T, error) {
+func ParseEnumList[T ~string](name, raw string, valid func(T) bool) ([]T, error) {
 	var out []T
-	for _, v := range splitList(raw) {
+	for _, v := range SplitList(raw) {
 		e := T(v)
 		if !valid(e) {
-			return nil, validationErrorf("invalid %s: %s", name, v)
+			return nil, ValidationErrorf("invalid %s: %s", name, v)
 		}
 		out = append(out, e)
 	}
 	return out, nil
 }
 
-// parseFilterTime parses an RFC 3339 timestamp or a YYYY-MM-DD date. When
+// ParseFilterTime parses an RFC 3339 timestamp or a YYYY-MM-DD date. When
 // endOfDay is true a date-only value resolves to the last instant of that day,
 // so an inclusive upper bound covers the whole named day.
-func parseFilterTime(name, v string, endOfDay bool) (*time.Time, error) {
+func ParseFilterTime(name, v string, endOfDay bool) (*time.Time, error) {
 	if v == "" {
 		return nil, nil
 	}
@@ -231,7 +232,7 @@ func parseFilterTime(name, v string, endOfDay bool) (*time.Time, error) {
 		}
 		return &t, nil
 	}
-	return nil, validationErrorf("invalid %s: %q (expected RFC 3339 or YYYY-MM-DD)", name, v)
+	return nil, ValidationErrorf("invalid %s: %q (expected RFC 3339 or YYYY-MM-DD)", name, v)
 }
 
 // Matches reports whether a task satisfies every filter (AND across fields,

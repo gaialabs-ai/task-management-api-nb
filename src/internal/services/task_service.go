@@ -9,6 +9,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/cloudstreet-dev/REST-gRPC-in-33-Languages/code/go/internal/audit"
 	"github.com/cloudstreet-dev/REST-gRPC-in-33-Languages/code/go/internal/logging"
 	"github.com/cloudstreet-dev/REST-gRPC-in-33-Languages/code/go/internal/models"
 	"github.com/cloudstreet-dev/REST-gRPC-in-33-Languages/code/go/internal/pagination"
@@ -19,14 +20,21 @@ import (
 type TaskService struct {
 	mu    sync.RWMutex
 	tasks map[string]*models.Task
+	audit audit.AuditStore
 }
 
-// NewTaskService creates a new task service instance
-func NewTaskService() *TaskService {
+// NewTaskService creates a new task service instance. Unless WithAuditStore is
+// given it records audit events in a new in-memory store. Sample data is
+// seeded before the store is attached, so the trail starts empty.
+func NewTaskService(opts ...Option) *TaskService {
 	s := &TaskService{
 		tasks: make(map[string]*models.Task),
 	}
 	s.initializeSampleData()
+	s.audit = audit.NewMemoryStore()
+	for _, opt := range opts {
+		opt(s)
+	}
 	return s
 }
 
@@ -180,6 +188,11 @@ func (s *TaskService) CreateTask(ctx context.Context, req models.CreateTaskReque
 		task.Tags = []string{}
 	}
 
+	if err := s.record(ctx, audit.ActionTaskCreated, task.ID, diffTasks(nil, task)); err != nil {
+		logging.FromContext(ctx).Error("audit append failed", slog.String("task_id", task.ID), slog.String("error", err.Error()))
+		return nil, fmt.Errorf("record audit event: %w", err)
+	}
+
 	s.tasks[task.ID] = task
 	logging.FromContext(ctx).Info("task created",
 		slog.String("task_id", task.ID),
@@ -189,8 +202,15 @@ func (s *TaskService) CreateTask(ctx context.Context, req models.CreateTaskReque
 	return task, nil
 }
 
-// UpdateTask updates an existing task
+// UpdateTask updates an existing task and records one task.updated audit event.
 func (s *TaskService) UpdateTask(ctx context.Context, id string, req models.UpdateTaskRequest) (*models.Task, error) {
+	return s.applyUpdate(ctx, audit.ActionTaskUpdated, id, req)
+}
+
+// applyUpdate applies req to a copy of the task, appends the audit event and
+// only then commits the copy, so a rejected update changes neither the task
+// nor the trail. Callers pass the action to record.
+func (s *TaskService) applyUpdate(ctx context.Context, action audit.Action, id string, req models.UpdateTaskRequest) (*models.Task, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
@@ -201,24 +221,26 @@ func (s *TaskService) UpdateTask(ctx context.Context, id string, req models.Upda
 		return nil, fmt.Errorf("task with ID %s not found", id)
 	}
 
+	updated := *task
+
 	// Update fields if provided
 	if req.Title != nil {
-		task.Title = *req.Title
+		updated.Title = *req.Title
 	}
 	if req.Description != nil {
-		task.Description = *req.Description
+		updated.Description = *req.Description
 	}
 	if req.Status != nil {
 		if !req.Status.IsValid() {
 			log.Info("task update rejected", slog.String("task_id", id), slog.String("reason", "invalid_status"))
 			return nil, fmt.Errorf("invalid status: %s", *req.Status)
 		}
-		task.Status = *req.Status
+		updated.Status = *req.Status
 
 		// Set completed time if status changes to completed
-		if task.Status == models.TaskStatusCompleted && task.CompletedAt == nil {
+		if updated.Status == models.TaskStatusCompleted && updated.CompletedAt == nil {
 			now := time.Now()
-			task.CompletedAt = &now
+			updated.CompletedAt = &now
 		}
 	}
 	if req.Priority != nil {
@@ -226,19 +248,26 @@ func (s *TaskService) UpdateTask(ctx context.Context, id string, req models.Upda
 			log.Info("task update rejected", slog.String("task_id", id), slog.String("reason", "invalid_priority"))
 			return nil, fmt.Errorf("invalid priority: %s", *req.Priority)
 		}
-		task.Priority = *req.Priority
+		updated.Priority = *req.Priority
 	}
 	if req.Tags != nil {
-		task.Tags = req.Tags
+		updated.Tags = req.Tags
 	}
 	if req.AssignedTo != nil {
-		task.AssignedTo = req.AssignedTo
+		updated.AssignedTo = req.AssignedTo
 	}
 	if req.DueDate != nil {
-		task.DueDate = req.DueDate
+		updated.DueDate = req.DueDate
 	}
 
-	task.UpdatedAt = time.Now()
+	updated.UpdatedAt = time.Now()
+
+	if err := s.record(ctx, action, id, diffTasks(task, &updated)); err != nil {
+		log.Error("audit append failed", slog.String("task_id", id), slog.String("error", err.Error()))
+		return nil, fmt.Errorf("record audit event: %w", err)
+	}
+	*task = updated
+
 	log.Info("task updated",
 		slog.String("task_id", id),
 		slog.String("status", string(task.Status)),
@@ -247,9 +276,10 @@ func (s *TaskService) UpdateTask(ctx context.Context, id string, req models.Upda
 	return task, nil
 }
 
-// UpdateTaskStatus updates the status of a task
+// UpdateTaskStatus updates the status of a task and records one
+// task.status_changed audit event.
 func (s *TaskService) UpdateTaskStatus(ctx context.Context, id string, status models.TaskStatus) (*models.Task, error) {
-	return s.UpdateTask(ctx, id, models.UpdateTaskRequest{
+	return s.applyUpdate(ctx, audit.ActionTaskStatusChanged, id, models.UpdateTaskRequest{
 		Status: &status,
 	})
 }
@@ -362,9 +392,15 @@ func (s *TaskService) DeleteTask(ctx context.Context, id string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	if _, exists := s.tasks[id]; !exists {
+	task, exists := s.tasks[id]
+	if !exists {
 		logging.FromContext(ctx).Debug("task not found", slog.String("task_id", id))
 		return fmt.Errorf("task with ID %s not found", id)
+	}
+
+	if err := s.record(ctx, audit.ActionTaskDeleted, id, diffTasks(task, nil)); err != nil {
+		logging.FromContext(ctx).Error("audit append failed", slog.String("task_id", id), slog.String("error", err.Error()))
+		return fmt.Errorf("record audit event: %w", err)
 	}
 
 	delete(s.tasks, id)
