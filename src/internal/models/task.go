@@ -1,7 +1,10 @@
 package models
 
 import (
+	"fmt"
 	"time"
+
+	"github.com/cloudstreet-dev/task-management-api-nb/internal/apperrors"
 )
 
 // TaskStatus represents the current state of a task
@@ -40,7 +43,7 @@ const (
 // Task represents a task in the system
 type Task struct {
 	ID          string       `json:"id"`
-	Title       string       `json:"title" binding:"required,min=1,max=200"`
+	Title       string       `json:"title"`
 	Description string       `json:"description"`
 	Status      TaskStatus   `json:"status"`
 	Priority    TaskPriority `json:"priority"`
@@ -123,9 +126,9 @@ type ErrorResponse struct {
 
 // ErrorDetail contains error details
 type ErrorDetail struct {
-	Code    string      `json:"code"`
-	Message string      `json:"message"`
-	Details interface{} `json:"details,omitempty"`
+	Code    string                 `json:"code"`
+	Message string                 `json:"message"`
+	Details []apperrors.FieldError `json:"details"`
 }
 
 // Validate validates the task status
@@ -163,4 +166,54 @@ func (p TaskPriority) GetValue() int {
 	default:
 		return 2
 	}
+}
+
+// IsValid reports whether the sort order is a known value.
+func (o SortOrder) IsValid() bool {
+	switch o {
+	case SortOrderCreatedAtAsc, SortOrderCreatedAtDesc, SortOrderDueDateAsc,
+		SortOrderDueDateDesc, SortOrderPriorityAsc, SortOrderPriorityDesc:
+		return true
+	default:
+		return false
+	}
+}
+
+// ParseTaskStatus converts a string to a TaskStatus, returning an
+// apperrors.ValidationError for unknown values.
+func ParseTaskStatus(s string) (TaskStatus, error) {
+	v := TaskStatus(s)
+	if !v.IsValid() {
+		return "", apperrors.NewFieldValidationError("status", fmt.Sprintf("invalid status: %s", s))
+	}
+	return v, nil
+}
+
+// ParseTaskPriority converts a string to a TaskPriority, returning an
+// apperrors.ValidationError for unknown values.
+func ParseTaskPriority(s string) (TaskPriority, error) {
+	v := TaskPriority(s)
+	if !v.IsValid() {
+		return "", apperrors.NewFieldValidationError("priority", fmt.Sprintf("invalid priority: %s", s))
+	}
+	return v, nil
+}
+
+// ParseSortOrder converts a string to a SortOrder, returning an
+// apperrors.ValidationError for unknown values.
+func ParseSortOrder(s string) (SortOrder, error) {
+	v := SortOrder(s)
+	if !v.IsValid() {
+		return "", apperrors.NewFieldValidationError("sort_order", fmt.Sprintf("invalid sort_order: %s", s))
+	}
+	return v, nil
+}
+
+// NewErrorResponse builds the uniform error envelope. details is never nil so
+// it always serializes as a JSON array.
+func NewErrorResponse(code, message string, details []apperrors.FieldError) ErrorResponse {
+	if details == nil {
+		details = []apperrors.FieldError{}
+	}
+	return ErrorResponse{Error: ErrorDetail{Code: code, Message: message, Details: details}}
 }

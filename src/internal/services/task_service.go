@@ -8,7 +8,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/cloudstreet-dev/REST-gRPC-in-33-Languages/code/go/internal/models"
+	"github.com/cloudstreet-dev/task-management-api-nb/internal/apperrors"
+	"github.com/cloudstreet-dev/task-management-api-nb/internal/models"
 	"github.com/google/uuid"
 )
 
@@ -114,7 +115,7 @@ func (s *TaskService) GetTask(id string) (*models.Task, error) {
 
 	task, exists := s.tasks[id]
 	if !exists {
-		return nil, fmt.Errorf("task with ID %s not found", id)
+		return nil, apperrors.NotFound("task", id)
 	}
 
 	return task, nil
@@ -147,7 +148,7 @@ func (s *TaskService) CreateTask(req models.CreateTaskRequest) (*models.Task, er
 
 	// Validate priority
 	if !task.Priority.IsValid() {
-		return nil, fmt.Errorf("invalid priority: %s", task.Priority)
+		return nil, apperrors.NewFieldValidationError("priority", fmt.Sprintf("invalid priority: %s", task.Priority))
 	}
 
 	// Initialize empty tags slice if nil
@@ -166,7 +167,7 @@ func (s *TaskService) UpdateTask(id string, req models.UpdateTaskRequest) (*mode
 
 	task, exists := s.tasks[id]
 	if !exists {
-		return nil, fmt.Errorf("task with ID %s not found", id)
+		return nil, apperrors.NotFound("task", id)
 	}
 
 	// Update fields if provided
@@ -178,10 +179,10 @@ func (s *TaskService) UpdateTask(id string, req models.UpdateTaskRequest) (*mode
 	}
 	if req.Status != nil {
 		if !req.Status.IsValid() {
-			return nil, fmt.Errorf("invalid status: %s", *req.Status)
+			return nil, apperrors.NewFieldValidationError("status", fmt.Sprintf("invalid status: %s", *req.Status))
 		}
 		task.Status = *req.Status
-		
+
 		// Set completed time if status changes to completed
 		if task.Status == models.TaskStatusCompleted && task.CompletedAt == nil {
 			now := time.Now()
@@ -190,7 +191,7 @@ func (s *TaskService) UpdateTask(id string, req models.UpdateTaskRequest) (*mode
 	}
 	if req.Priority != nil {
 		if !req.Priority.IsValid() {
-			return nil, fmt.Errorf("invalid priority: %s", *req.Priority)
+			return nil, apperrors.NewFieldValidationError("priority", fmt.Sprintf("invalid priority: %s", *req.Priority))
 		}
 		task.Priority = *req.Priority
 	}
@@ -310,7 +311,7 @@ func (s *TaskService) DeleteTask(id string) error {
 	defer s.mu.Unlock()
 
 	if _, exists := s.tasks[id]; !exists {
-		return fmt.Errorf("task with ID %s not found", id)
+		return apperrors.NotFound("task", id)
 	}
 
 	delete(s.tasks, id)

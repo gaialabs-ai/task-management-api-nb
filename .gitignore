@@ -1,0 +1,29 @@
+# Go build outputs
+*.exe
+*.exe~
+*.dll
+*.so
+*.dylib
+*.test
+*.out
+coverage.*
+/bin/
+/dist/
+src/server
+/src/server
+src/rest-server
+/src/rest-server
+
+# Python
+.venv/
+venv/
+__pycache__/
+.pytest_cache/
+*.pyc
+*.pyo
+
+# Env / editor
+.env
+.idea/
+.vscode/
+.DS_Store
