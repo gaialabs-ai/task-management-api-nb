@@ -71,7 +71,6 @@ func main() {
 
 	if err := srv.Shutdown(ctx); err != nil {
 		logger.Error("server forced to shutdown", "error", err)
-		cancel()
 		os.Exit(1)
 	}
 

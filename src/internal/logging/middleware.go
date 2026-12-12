@@ -14,8 +14,6 @@ import (
 const (
 	// HeaderRequestID is the request/response header carrying the request ID.
 	HeaderRequestID = "X-Request-ID"
-	// GinRequestIDKey is the gin.Context key under which the request ID is stored.
-	GinRequestIDKey = "request_id"
 
 	maxRequestIDLen = 128
 )
@@ -36,7 +34,7 @@ func validRequestID(id string) bool {
 
 // RequestID reads X-Request-ID (or generates a UUID), echoes it on the
 // response, and stores it plus a request-scoped logger (derived from logger
-// with a request_id attribute) on both the gin context and the request context.
+// with a request_id attribute) on the request context.
 func RequestID(logger *slog.Logger) gin.HandlerFunc {
 	if logger == nil {
 		logger = slog.Default()
@@ -48,7 +46,6 @@ func RequestID(logger *slog.Logger) gin.HandlerFunc {
 		}
 
 		c.Header(HeaderRequestID, id)
-		c.Set(GinRequestIDKey, id)
 
 		ctx := WithRequestID(c.Request.Context(), id)
 		ctx = WithLogger(ctx, logger.With("request_id", id))
