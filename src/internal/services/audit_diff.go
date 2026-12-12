@@ -26,30 +26,37 @@ func strPtrValue(s *string) interface{} {
 	return *s
 }
 
-// auditedFields lists every audited Task field, in a fixed order, as plain
-// comparable values (nil for unset). A new Task field must be added here to be
-// audited. A nil task yields all-nil values.
+// auditedFieldNames is the fixed, ordered list of audited Task fields.
+var auditedFieldNames = []string{"title", "description", "status", "priority", "tags", "assigned_to", "due_date", "completed_at"}
+
+// auditedFields lists every audited Task field, in the order of
+// auditedFieldNames, as plain comparable values (nil for unset). A new Task
+// field must be added here and to auditedFieldNames to be audited. A nil task
+// yields all-nil values.
 func auditedFields(t *models.Task) []fieldValue {
+	out := make([]fieldValue, len(auditedFieldNames))
+	for i, n := range auditedFieldNames {
+		out[i] = fieldValue{name: n}
+	}
 	if t == nil {
-		names := []string{"title", "description", "status", "priority", "tags", "assigned_to", "due_date", "completed_at"}
-		out := make([]fieldValue, len(names))
-		for i, n := range names {
-			out[i] = fieldValue{name: n}
-		}
 		return out
 	}
 	tags := make([]string, len(t.Tags))
 	copy(tags, t.Tags)
-	return []fieldValue{
-		{"title", t.Title},
-		{"description", t.Description},
-		{"status", string(t.Status)},
-		{"priority", string(t.Priority)},
-		{"tags", tags},
-		{"assigned_to", strPtrValue(t.AssignedTo)},
-		{"due_date", timePtrValue(t.DueDate)},
-		{"completed_at", timePtrValue(t.CompletedAt)},
+	values := []interface{}{
+		t.Title,
+		t.Description,
+		string(t.Status),
+		string(t.Priority),
+		tags,
+		strPtrValue(t.AssignedTo),
+		timePtrValue(t.DueDate),
+		timePtrValue(t.CompletedAt),
 	}
+	for i, v := range values {
+		out[i].value = v
+	}
+	return out
 }
 
 // diffTasks returns the field-level changes between old and new. A nil old
