@@ -1,6 +1,7 @@
 package server
 
 import (
+	"errors"
 	"fmt"
 	"net/http"
 	"os"
@@ -10,6 +11,7 @@ import (
 	"time"
 
 	"github.com/cloudstreet-dev/REST-gRPC-in-33-Languages/code/go/internal/models"
+	"github.com/cloudstreet-dev/REST-gRPC-in-33-Languages/code/go/internal/pagination"
 	"github.com/cloudstreet-dev/REST-gRPC-in-33-Languages/code/go/internal/services"
 	"github.com/gin-gonic/gin"
 )
@@ -74,11 +76,38 @@ func (h *Handler) healthCheck(c *gin.Context) {
 		"service":   "task-api-go",
 		"version":   "1.1.0",
 		"process": gin.H{
-			"owner":    processOwner,
-			"hostname": hostname,
-			"pid":      pid,
-			"uptime":   uptime,
+			"owner":      processOwner,
+			"hostname":   hostname,
+			"pid":        pid,
+			"uptime":     uptime,
 			"go_version": runtime.Version(),
+		},
+	})
+}
+
+// isClientInputError reports whether err is a filter validation failure or an
+// invalid page token, both of which map to 400 VALIDATION_ERROR.
+func isClientInputError(err error) bool {
+	var ve *models.ValidationError
+	return errors.As(err, &ve) || errors.Is(err, pagination.ErrInvalidToken)
+}
+
+// respondListError maps a list/search service error to a 400 for client input
+// problems and a 500 otherwise.
+func respondListError(c *gin.Context, err error) {
+	if isClientInputError(err) {
+		c.JSON(http.StatusBadRequest, models.ErrorResponse{
+			Error: models.ErrorDetail{
+				Code:    "VALIDATION_ERROR",
+				Message: err.Error(),
+			},
+		})
+		return
+	}
+	c.JSON(http.StatusInternalServerError, models.ErrorResponse{
+		Error: models.ErrorDetail{
+			Code:    "INTERNAL_ERROR",
+			Message: err.Error(),
 		},
 	})
 }
@@ -103,12 +132,7 @@ func (h *Handler) listTasks(c *gin.Context) {
 
 	response, err := h.taskService.ListTasks(c.Request.Context(), query)
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, models.ErrorResponse{
-			Error: models.ErrorDetail{
-				Code:    "INTERNAL_ERROR",
-				Message: err.Error(),
-			},
-		})
+		respondListError(c, err)
 		return
 	}
 
@@ -132,7 +156,11 @@ func (h *Handler) searchTasks(c *gin.Context) {
 		query.PageSize = 20
 	}
 
-	response := h.taskService.SearchTasks(c.Request.Context(), query)
+	response, err := h.taskService.SearchTasks(c.Request.Context(), query)
+	if err != nil {
+		respondListError(c, err)
+		return
+	}
 	c.JSON(http.StatusOK, response)
 }
 
@@ -207,7 +235,7 @@ func (h *Handler) updateTask(c *gin.Context) {
 	if err != nil {
 		status := http.StatusInternalServerError
 		code := "INTERNAL_ERROR"
-		
+
 		// Check if it's a not found error
 		if err.Error() == fmt.Sprintf("task with ID %s not found", id) {
 			status = http.StatusNotFound
@@ -258,7 +286,7 @@ func (h *Handler) updateTaskStatus(c *gin.Context) {
 	if err != nil {
 		status := http.StatusInternalServerError
 		code := "INTERNAL_ERROR"
-		
+
 		if err.Error() == fmt.Sprintf("task with ID %s not found", id) {
 			status = http.StatusNotFound
 			code = "NOT_FOUND"

@@ -195,7 +195,7 @@ func TestCharacterization_ListTasks_QueryTable(t *testing.T) {
 		{"page_size 1 limits page but not total", "page_size=1", http.StatusOK, 2, 1},
 		{"filter status pending", "status=pending", http.StatusOK, 2, 2},
 		{"filter status with no matches", "status=completed", http.StatusOK, 0, 0},
-		{"unknown status filter is not validated", "status=bogus", http.StatusOK, 0, 0},
+		{"unknown status filter rejected", "status=bogus", http.StatusBadRequest, 0, 0},
 		{"filter single tag", "tags=go", http.StatusOK, 2, 2},
 		{"filter multiple tags requires all", "tags=go,rest", http.StatusOK, 1, 1},
 		{"filter tags trims whitespace", "tags=go,%20grpc", http.StatusOK, 1, 1},
@@ -292,11 +292,14 @@ func TestCharacterization_ListTasks_FilterByAssigneeAndStatusAfterMutation(t *te
 }
 
 func TestCharacterization_ListTasks_PaginationTokens(t *testing.T) {
-	t.Run("first page carries next token that is the next offset", func(t *testing.T) {
+	// Milestone 2 deliberately replaced integer-offset tokens with opaque
+	// keyset cursors; these cases pin the new contract.
+	t.Run("first page carries opaque next token", func(t *testing.T) {
 		r := newRouter()
 		page1 := listTasks(t, r, "page_size=1&sort_order=priority_desc")
 		assert.Equal(t, 2, page1.TotalCount)
-		assert.Equal(t, "1", page1.NextPageToken)
+		assert.NotEmpty(t, page1.NextPageToken)
+		assert.NotEqual(t, "1", page1.NextPageToken)
 		assert.Equal(t, []string{seedTitle1}, titles(page1.Tasks))
 
 		page2 := listTasks(t, r, "page_size=1&sort_order=priority_desc&page_token="+page1.NextPageToken)
@@ -315,23 +318,19 @@ func TestCharacterization_ListTasks_PaginationTokens(t *testing.T) {
 		assert.Contains(t, raw, "tasks")
 	})
 
-	t.Run("non numeric token is ignored and starts at the beginning", func(t *testing.T) {
+	t.Run("invalid tokens are rejected with 400", func(t *testing.T) {
 		r := newRouter()
-		resp := listTasks(t, r, "page_token=abc")
-		assert.Len(t, resp.Tasks, 2)
-		assert.Equal(t, "", resp.NextPageToken)
+		for _, token := range []string{"abc", "2", "-1", "5", "!!!", "e30"} {
+			w := do(r, http.MethodGet, "/api/v1/tasks?page_token="+token, "")
+			requireError(t, w, http.StatusBadRequest, "VALIDATION_ERROR")
+		}
 	})
 
-	t.Run("token at or beyond total yields null tasks", func(t *testing.T) {
+	t.Run("token from a different sort order is rejected", func(t *testing.T) {
 		r := newRouter()
-		for _, token := range []string{"2", "5"} {
-			w := do(r, http.MethodGet, "/api/v1/tasks?page_token="+token, "")
-			require.Equal(t, http.StatusOK, w.Code)
-			raw := decodeBody[map[string]interface{}](t, w)
-			assert.Nil(t, raw["tasks"], "tasks is JSON null (not []) when page is empty")
-			assert.EqualValues(t, 2, raw["total_count"])
-			assert.NotContains(t, raw, "next_page_token")
-		}
+		page1 := listTasks(t, r, "page_size=1&sort_order=priority_desc")
+		w := do(r, http.MethodGet, "/api/v1/tasks?sort_order=priority_asc&page_token="+page1.NextPageToken, "")
+		requireError(t, w, http.StatusBadRequest, "VALIDATION_ERROR")
 	})
 
 	t.Run("token pages are consistent with total", func(t *testing.T) {
@@ -342,20 +341,13 @@ func TestCharacterization_ListTasks_PaginationTokens(t *testing.T) {
 		page1 := listTasks(t, r, "page_size=2&sort_order=priority_desc")
 		assert.Equal(t, 5, page1.TotalCount)
 		assert.Len(t, page1.Tasks, 2)
-		assert.Equal(t, "2", page1.NextPageToken)
-		page2 := listTasks(t, r, "page_size=2&sort_order=priority_desc&page_token=2")
+		require.NotEmpty(t, page1.NextPageToken)
+		page2 := listTasks(t, r, "page_size=2&sort_order=priority_desc&page_token="+page1.NextPageToken)
 		assert.Len(t, page2.Tasks, 2)
-		assert.Equal(t, "4", page2.NextPageToken)
-		page3 := listTasks(t, r, "page_size=2&sort_order=priority_desc&page_token=4")
+		require.NotEmpty(t, page2.NextPageToken)
+		page3 := listTasks(t, r, "page_size=2&sort_order=priority_desc&page_token="+page2.NextPageToken)
 		assert.Len(t, page3.Tasks, 1)
 		assert.Equal(t, "", page3.NextPageToken)
-	})
-
-	t.Run("negative token currently panics and Recovery returns 500", func(t *testing.T) {
-		// Latent bug pinned on purpose: a negative offset slices out of range.
-		r := newRouter()
-		w := do(r, http.MethodGet, "/api/v1/tasks?page_token=-1", "")
-		assert.Equal(t, http.StatusInternalServerError, w.Code)
 	})
 }
 

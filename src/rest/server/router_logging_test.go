@@ -156,9 +156,10 @@ func TestLogging_PanicRecoveredAndLogged(t *testing.T) {
 	buf := &lockedBuffer{}
 	r := newLoggedRouter(buf)
 
-	// Negative page token currently panics inside the service (pinned by the
-	// characterization tests); recovery must log it and keep the envelope.
-	w := doWithHeader(r, http.MethodGet, "/api/v1/tasks?page_token=-1", "", map[string]string{"X-Request-ID": "rid-panic-router"})
+	// A handler panic must be recovered, logged and answered with the standard
+	// error envelope.
+	r.GET("/boom", func(c *gin.Context) { panic("boom") })
+	w := doWithHeader(r, http.MethodGet, "/boom", "", map[string]string{"X-Request-ID": "rid-panic-router"})
 	require.Equal(t, http.StatusInternalServerError, w.Code)
 	var resp models.ErrorResponse
 	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &resp), w.Body.String())
