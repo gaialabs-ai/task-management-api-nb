@@ -74,10 +74,10 @@ func (h *Handler) healthCheck(c *gin.Context) {
 		"service":   "task-api-go",
 		"version":   "1.1.0",
 		"process": gin.H{
-			"owner":    processOwner,
-			"hostname": hostname,
-			"pid":      pid,
-			"uptime":   uptime,
+			"owner":      processOwner,
+			"hostname":   hostname,
+			"pid":        pid,
+			"uptime":     uptime,
 			"go_version": runtime.Version(),
 		},
 	})
@@ -101,7 +101,7 @@ func (h *Handler) listTasks(c *gin.Context) {
 		query.PageSize = 20
 	}
 
-	response, err := h.taskService.ListTasks(query)
+	response, err := h.taskService.ListTasks(c.Request.Context(), query)
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, models.ErrorResponse{
 			Error: models.ErrorDetail{
@@ -132,13 +132,13 @@ func (h *Handler) searchTasks(c *gin.Context) {
 		query.PageSize = 20
 	}
 
-	response := h.taskService.SearchTasks(query)
+	response := h.taskService.SearchTasks(c.Request.Context(), query)
 	c.JSON(http.StatusOK, response)
 }
 
 // getTaskStats handles GET /tasks/stats
 func (h *Handler) getTaskStats(c *gin.Context) {
-	stats := h.taskService.GetStats()
+	stats := h.taskService.GetStats(c.Request.Context())
 	c.JSON(http.StatusOK, stats)
 }
 
@@ -146,7 +146,7 @@ func (h *Handler) getTaskStats(c *gin.Context) {
 func (h *Handler) getTask(c *gin.Context) {
 	id := c.Param("id")
 
-	task, err := h.taskService.GetTask(id)
+	task, err := h.taskService.GetTask(c.Request.Context(), id)
 	if err != nil {
 		c.JSON(http.StatusNotFound, models.ErrorResponse{
 			Error: models.ErrorDetail{
@@ -173,7 +173,7 @@ func (h *Handler) createTask(c *gin.Context) {
 		return
 	}
 
-	task, err := h.taskService.CreateTask(req)
+	task, err := h.taskService.CreateTask(c.Request.Context(), req)
 	if err != nil {
 		c.JSON(http.StatusBadRequest, models.ErrorResponse{
 			Error: models.ErrorDetail{
@@ -203,11 +203,11 @@ func (h *Handler) updateTask(c *gin.Context) {
 		return
 	}
 
-	task, err := h.taskService.UpdateTask(id, req)
+	task, err := h.taskService.UpdateTask(c.Request.Context(), id, req)
 	if err != nil {
 		status := http.StatusInternalServerError
 		code := "INTERNAL_ERROR"
-		
+
 		// Check if it's a not found error
 		if err.Error() == fmt.Sprintf("task with ID %s not found", id) {
 			status = http.StatusNotFound
@@ -254,11 +254,11 @@ func (h *Handler) updateTaskStatus(c *gin.Context) {
 		return
 	}
 
-	task, err := h.taskService.UpdateTaskStatus(id, req.Status)
+	task, err := h.taskService.UpdateTaskStatus(c.Request.Context(), id, req.Status)
 	if err != nil {
 		status := http.StatusInternalServerError
 		code := "INTERNAL_ERROR"
-		
+
 		if err.Error() == fmt.Sprintf("task with ID %s not found", id) {
 			status = http.StatusNotFound
 			code = "NOT_FOUND"
@@ -280,7 +280,7 @@ func (h *Handler) updateTaskStatus(c *gin.Context) {
 func (h *Handler) deleteTask(c *gin.Context) {
 	id := c.Param("id")
 
-	err := h.taskService.DeleteTask(id)
+	err := h.taskService.DeleteTask(c.Request.Context(), id)
 	if err != nil {
 		c.JSON(http.StatusNotFound, models.ErrorResponse{
 			Error: models.ErrorDetail{
@@ -298,7 +298,7 @@ func (h *Handler) deleteTask(c *gin.Context) {
 func (h *Handler) listComments(c *gin.Context) {
 	taskID := c.Param("id")
 
-	response, err := h.commentService.ListComments(taskID)
+	response, err := h.commentService.ListComments(c.Request.Context(), taskID)
 	if err != nil {
 		c.JSON(http.StatusNotFound, models.ErrorResponse{
 			Error: models.ErrorDetail{
@@ -327,7 +327,7 @@ func (h *Handler) addComment(c *gin.Context) {
 		return
 	}
 
-	comment, err := h.commentService.AddComment(taskID, req)
+	comment, err := h.commentService.AddComment(c.Request.Context(), taskID, req)
 	if err != nil {
 		c.JSON(http.StatusNotFound, models.ErrorResponse{
 			Error: models.ErrorDetail{
@@ -346,7 +346,7 @@ func (h *Handler) deleteComment(c *gin.Context) {
 	taskID := c.Param("id")
 	commentID := c.Param("commentId")
 
-	err := h.commentService.DeleteComment(taskID, commentID)
+	err := h.commentService.DeleteComment(c.Request.Context(), taskID, commentID)
 	if err != nil {
 		c.JSON(http.StatusNotFound, models.ErrorResponse{
 			Error: models.ErrorDetail{

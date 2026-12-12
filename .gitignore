@@ -1,0 +1,36 @@
+# Compiled binaries
+# (anchored so the cmd/rest-server and rest/server source dirs are not ignored)
+/server
+/rest-server
+/src/server
+/src/rest-server
+bin/
+*.exe
+*.test
+*.out
+
+# Coverage output
+coverage.out
+coverage.html
+*.coverprofile
+cover.out
+
+# Environment / secrets
+.env
+.env.*
+!.env.example
+
+# IDE / editor
+.idea/
+.vscode/
+*.swp
+*.swo
+.DS_Store
+
+# Python
+.venv/
+venv/
+__pycache__/
+.pytest_cache/
+*.pyc
+*.pyo
