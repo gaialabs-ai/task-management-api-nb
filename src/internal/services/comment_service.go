@@ -1,11 +1,14 @@
 package services
 
 import (
+	"context"
 	"fmt"
+	"log/slog"
 	"sort"
 	"sync"
 	"time"
 
+	"github.com/cloudstreet-dev/REST-gRPC-in-33-Languages/code/go/internal/logging"
 	"github.com/cloudstreet-dev/REST-gRPC-in-33-Languages/code/go/internal/models"
 	"github.com/google/uuid"
 )
@@ -26,8 +29,8 @@ func NewCommentService(taskService *TaskService) *CommentService {
 }
 
 // ListComments returns all comments for a task, sorted by creation time
-func (s *CommentService) ListComments(taskID string) (*models.ListCommentsResponse, error) {
-	if _, err := s.taskService.GetTask(taskID); err != nil {
+func (s *CommentService) ListComments(ctx context.Context, taskID string) (*models.ListCommentsResponse, error) {
+	if _, err := s.taskService.GetTask(ctx, taskID); err != nil {
 		return nil, fmt.Errorf("task with ID %s not found", taskID)
 	}
 
@@ -44,6 +47,11 @@ func (s *CommentService) ListComments(taskID string) (*models.ListCommentsRespon
 		return result[i].CreatedAt.Before(result[j].CreatedAt)
 	})
 
+	logging.FromContext(ctx).Debug("comments listed",
+		slog.String("task_id", taskID),
+		slog.Int("count", len(result)),
+	)
+
 	return &models.ListCommentsResponse{
 		Comments: result,
 		Total:    len(result),
@@ -51,8 +59,8 @@ func (s *CommentService) ListComments(taskID string) (*models.ListCommentsRespon
 }
 
 // AddComment adds a comment to a task
-func (s *CommentService) AddComment(taskID string, req models.CreateCommentRequest) (*models.Comment, error) {
-	if _, err := s.taskService.GetTask(taskID); err != nil {
+func (s *CommentService) AddComment(ctx context.Context, taskID string, req models.CreateCommentRequest) (*models.Comment, error) {
+	if _, err := s.taskService.GetTask(ctx, taskID); err != nil {
 		return nil, fmt.Errorf("task with ID %s not found", taskID)
 	}
 
@@ -70,12 +78,16 @@ func (s *CommentService) AddComment(taskID string, req models.CreateCommentReque
 	}
 
 	s.comments[taskID] = append(s.comments[taskID], comment)
+	logging.FromContext(ctx).Info("comment added",
+		slog.String("task_id", taskID),
+		slog.String("comment_id", comment.ID),
+	)
 	return comment, nil
 }
 
 // DeleteComment removes a comment from a task
-func (s *CommentService) DeleteComment(taskID, commentID string) error {
-	if _, err := s.taskService.GetTask(taskID); err != nil {
+func (s *CommentService) DeleteComment(ctx context.Context, taskID, commentID string) error {
+	if _, err := s.taskService.GetTask(ctx, taskID); err != nil {
 		return fmt.Errorf("task with ID %s not found", taskID)
 	}
 
@@ -86,9 +98,17 @@ func (s *CommentService) DeleteComment(taskID, commentID string) error {
 	for i, c := range comments {
 		if c.ID == commentID {
 			s.comments[taskID] = append(comments[:i], comments[i+1:]...)
+			logging.FromContext(ctx).Info("comment deleted",
+				slog.String("task_id", taskID),
+				slog.String("comment_id", commentID),
+			)
 			return nil
 		}
 	}
 
+	logging.FromContext(ctx).Debug("comment not found",
+		slog.String("task_id", taskID),
+		slog.String("comment_id", commentID),
+	)
 	return fmt.Errorf("comment with ID %s not found on task %s", commentID, taskID)
 }

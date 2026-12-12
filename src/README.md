@@ -10,6 +10,7 @@ A task management REST API built with Go and the Gin framework. This implementat
 │   └── rest-server/        # REST server entry point
 │       └── main.go
 ├── internal/               # Private application code
+│   ├── logging/           # slog setup, context helpers, request-id/logging middleware
 │   ├── models/            # Data models and types
 │   │   └── task.go
 │   └── services/          # Business logic
@@ -50,6 +51,32 @@ The server reads the port from the `PORT` environment variable. If not set, it d
 # Run on custom port
 PORT=3000 go run cmd/rest-server/main.go
 ```
+
+## Logging and Request Correlation
+
+Logging uses the standard library `log/slog` (no extra dependencies) and is configured through environment variables:
+
+| Variable | Values | Default |
+|----------|--------|---------|
+| `LOG_LEVEL` | `debug`, `info`, `warn`, `error` (case-insensitive; invalid values fall back to `info`) | `info` |
+| `LOG_FORMAT` | `json`, `text` | `json` when `GIN_MODE=release`, otherwise `text`. An explicit valid `LOG_FORMAT` always wins. |
+
+```bash
+# Human readable debug logs
+LOG_LEVEL=debug go run cmd/rest-server/main.go
+
+# JSON logs, production style
+GIN_MODE=release go run cmd/rest-server/main.go
+```
+
+**X-Request-ID:** every response carries an `X-Request-ID` header. If the client sends a valid `X-Request-ID`
+(1-128 printable ASCII characters, no spaces) it is propagated unchanged; otherwise a UUID is generated.
+The id is attached as `request_id` to every log line emitted while handling the request, including log lines
+from the service layer (which receives the request `context.Context`).
+
+Each request produces one log line with `method`, `path` (no query string), `status`, `latency` and `request_id`.
+Panics are recovered, logged at error level with the `request_id`, and answered with a 500 `INTERNAL_ERROR` response.
+Request and response bodies, task descriptions, comment content and query values are never logged.
 
 ## API Endpoints
 

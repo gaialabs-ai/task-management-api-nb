@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -36,7 +37,7 @@ const (
 // newRouter builds a router backed by a fresh task service (2 seeded tasks).
 func newRouter() *gin.Engine {
 	gin.SetMode(gin.TestMode)
-	return server.NewRouter(services.NewTaskService())
+	return server.NewRouter(services.NewTaskService(), slog.New(slog.NewTextHandler(io.Discard, nil)))
 }
 
 // do performs a request against the router. A non-empty body is sent as JSON.

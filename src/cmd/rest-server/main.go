@@ -2,20 +2,23 @@ package main
 
 import (
 	"context"
-	"fmt"
-	"log"
+	"log/slog"
 	"net/http"
 	"os"
 	"os/signal"
 	"syscall"
 	"time"
 
+	"github.com/cloudstreet-dev/REST-gRPC-in-33-Languages/code/go/internal/logging"
 	"github.com/cloudstreet-dev/REST-gRPC-in-33-Languages/code/go/internal/services"
 	"github.com/cloudstreet-dev/REST-gRPC-in-33-Languages/code/go/rest/server"
 	"github.com/gin-gonic/gin"
 )
 
 func main() {
+	// Configure structured logging from LOG_LEVEL / LOG_FORMAT / GIN_MODE
+	logger := logging.Setup()
+
 	// Get port from environment or use default
 	port := os.Getenv("PORT")
 	if port == "" {
@@ -31,7 +34,7 @@ func main() {
 	taskService := services.NewTaskService()
 
 	// Create Gin router with middleware and routes
-	router := server.NewRouter(taskService)
+	router := server.NewRouter(taskService, logger)
 
 	// Create HTTP server
 	srv := &http.Server{
@@ -41,12 +44,15 @@ func main() {
 
 	// Start server in a goroutine
 	go func() {
-		fmt.Printf("REST API server starting on http://localhost:%s\n", port)
-		fmt.Printf("Health check: http://localhost:%s/health\n", port)
-		fmt.Printf("API endpoint: http://localhost:%s/api/v1/tasks\n", port)
-		
+		logger.Info("REST API server starting",
+			slog.String("addr", srv.Addr),
+			slog.String("health_url", "http://localhost:"+port+"/health"),
+			slog.String("api_url", "http://localhost:"+port+"/api/v1/tasks"),
+		)
+
 		if err := srv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
-			log.Fatalf("Failed to start server: %v", err)
+			logger.Error("Failed to start server", slog.String("error", err.Error()))
+			os.Exit(1)
 		}
 	}()
 
@@ -54,16 +60,18 @@ func main() {
 	quit := make(chan os.Signal, 1)
 	signal.Notify(quit, syscall.SIGINT, syscall.SIGTERM)
 	<-quit
-	
-	log.Println("Shutting down server...")
+
+	logger.Info("Shutting down server")
 
 	// Graceful shutdown with timeout
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	
+
 	if err := srv.Shutdown(ctx); err != nil {
-		log.Fatal("Server forced to shutdown:", err)
+		logger.Error("Server forced to shutdown", slog.String("error", err.Error()))
+		cancel()
+		os.Exit(1)
 	}
 
-	log.Println("Server shutdown complete")
+	logger.Info("Server shutdown complete")
 }
