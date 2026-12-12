@@ -52,3 +52,9 @@ func TestNotFound(t *testing.T) {
 	assert.False(t, errors.Is(err, ErrValidation))
 	assert.Equal(t, "task with ID abc not found", err.Error())
 }
+
+func TestNotFoundOn(t *testing.T) {
+	err := NotFoundOn("comment", "c1", "task", "t1")
+	assert.True(t, errors.Is(err, ErrNotFound))
+	assert.Equal(t, "comment with ID c1 not found on task t1", err.Error())
+}

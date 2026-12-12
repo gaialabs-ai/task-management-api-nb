@@ -58,3 +58,14 @@ func TestFromLookup_ReportsAllErrors(t *testing.T) {
 func TestAddr(t *testing.T) {
 	assert.Equal(t, ":9000", Config{Port: 9000}.Addr())
 }
+
+func TestLoad(t *testing.T) {
+	t.Setenv(EnvPort, "9090")
+	cfg, err := Load()
+	require.NoError(t, err)
+	assert.Equal(t, 9090, cfg.Port)
+
+	t.Setenv(EnvPort, "nope")
+	_, err = Load()
+	require.Error(t, err)
+}

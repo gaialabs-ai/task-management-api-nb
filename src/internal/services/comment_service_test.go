@@ -57,3 +57,17 @@ func TestCommentErrors(t *testing.T) {
 	assert.NotNil(t, empty.Comments)
 	assert.Zero(t, empty.Total)
 }
+
+func TestMemoryCommentRepository_Get(t *testing.T) {
+	r := NewMemoryCommentRepository()
+	require.NoError(t, r.Save(models.Comment{ID: "c1", TaskID: "t1", Body: "hi"}))
+
+	got, err := r.Get("t1", "c1")
+	require.NoError(t, err)
+	assert.Equal(t, "hi", got.Body)
+
+	_, err = r.Get("t1", "missing")
+	assert.ErrorIs(t, err, apperrors.ErrNotFound)
+	_, err = r.Get("other", "c1")
+	assert.ErrorIs(t, err, apperrors.ErrNotFound)
+}
