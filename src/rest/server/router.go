@@ -12,10 +12,6 @@ import (
 // logging, panic recovery, CORS) and all API routes. It is used by main and by
 // tests (via httptest) so both exercise the same wiring.
 func NewRouter(logger *slog.Logger, taskService *services.TaskService) *gin.Engine {
-	if logger == nil {
-		logger = slog.Default()
-	}
-
 	router := gin.New()
 	router.Use(logging.RequestID(logger))
 	router.Use(logging.RequestLogger(logger))

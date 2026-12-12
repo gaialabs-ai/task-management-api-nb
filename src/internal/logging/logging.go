@@ -15,20 +15,35 @@ const (
 	requestIDKey
 )
 
+// orDefault returns l, or slog.Default() when l is nil.
+func orDefault(l *slog.Logger) *slog.Logger {
+	if l == nil {
+		return slog.Default()
+	}
+	return l
+}
+
+// ParseLevel maps debug|info|warn|warning|error (case-insensitive) to a
+// slog.Level. ok is false for unrecognised values, in which case the level is
+// slog.LevelInfo.
+func ParseLevel(s string) (lvl slog.Level, ok bool) {
+	switch strings.ToLower(strings.TrimSpace(s)) {
+	case "debug":
+		return slog.LevelDebug, true
+	case "info":
+		return slog.LevelInfo, true
+	case "warn", "warning":
+		return slog.LevelWarn, true
+	case "error":
+		return slog.LevelError, true
+	}
+	return slog.LevelInfo, false
+}
+
 // New creates a logger writing to w. level is debug|info|warn|error (default
 // info); format is "json" or anything else for text.
 func New(level, format string, w io.Writer) *slog.Logger {
-	var lvl slog.Level
-	switch strings.ToLower(level) {
-	case "debug":
-		lvl = slog.LevelDebug
-	case "warn", "warning":
-		lvl = slog.LevelWarn
-	case "error":
-		lvl = slog.LevelError
-	default:
-		lvl = slog.LevelInfo
-	}
+	lvl, _ := ParseLevel(level)
 
 	opts := &slog.HandlerOptions{Level: lvl}
 	if strings.EqualFold(format, "json") {

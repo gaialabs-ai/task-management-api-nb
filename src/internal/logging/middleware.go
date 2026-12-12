@@ -36,9 +36,7 @@ func validRequestID(id string) bool {
 // response, and stores it plus a request-scoped logger (derived from logger
 // with a request_id attribute) on the request context.
 func RequestID(logger *slog.Logger) gin.HandlerFunc {
-	if logger == nil {
-		logger = slog.Default()
-	}
+	logger = orDefault(logger)
 	return func(c *gin.Context) {
 		id := c.GetHeader(HeaderRequestID)
 		if !validRequestID(id) {
@@ -57,9 +55,7 @@ func RequestID(logger *slog.Logger) gin.HandlerFunc {
 
 // RequestLogger logs one metadata-only line per request after it completes.
 func RequestLogger(logger *slog.Logger) gin.HandlerFunc {
-	if logger == nil {
-		logger = slog.Default()
-	}
+	logger = orDefault(logger)
 	return func(c *gin.Context) {
 		start := time.Now()
 		c.Next()
@@ -82,9 +78,7 @@ func RequestLogger(logger *slog.Logger) gin.HandlerFunc {
 // Recovery recovers from panics, logs them (with stack) and responds with a
 // generic 500 error body without leaking panic details.
 func Recovery(logger *slog.Logger) gin.HandlerFunc {
-	if logger == nil {
-		logger = slog.Default()
-	}
+	logger = orDefault(logger)
 	return func(c *gin.Context) {
 		defer func() {
 			if rec := recover(); rec != nil {

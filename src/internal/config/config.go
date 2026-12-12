@@ -4,6 +4,8 @@ package config
 import (
 	"os"
 	"strings"
+
+	"github.com/cloudstreet-dev/REST-gRPC-in-33-Languages/code/go/internal/logging"
 )
 
 // Default values and accepted settings.
@@ -43,9 +45,7 @@ func Load() Config {
 		cfg.Port = DefaultPort
 	}
 
-	switch cfg.LogLevel {
-	case "debug", "info", "warn", "error":
-	default:
+	if _, ok := logging.ParseLevel(cfg.LogLevel); !ok {
 		cfg.LogLevel = DefaultLogLevel
 	}
 
