@@ -69,8 +69,8 @@ type CreateTaskRequest struct {
 	Title       string       `json:"title" binding:"required,notblank,min=1,max=200"`
 	Description string       `json:"description" binding:"max=2000"`
 	Priority    TaskPriority `json:"priority" binding:"omitempty,oneof=low medium high critical"`
-	Tags        []string     `json:"tags" binding:"max=20,dive,notblank,max=50"`
-	AssignedTo  *string      `json:"assigned_to,omitempty" binding:"omitempty,notblank,max=100"`
+	Tags        []string     `json:"tags" binding:"max=20,dive,max=50"`
+	AssignedTo  *string      `json:"assigned_to,omitempty" binding:"omitempty,max=100"`
 	DueDate     *time.Time   `json:"due_date,omitempty" binding:"omitempty,validdate"`
 }
 
@@ -80,8 +80,8 @@ type UpdateTaskRequest struct {
 	Description *string       `json:"description,omitempty" binding:"omitempty,max=2000"`
 	Status      *TaskStatus   `json:"status,omitempty" binding:"omitempty,oneof=pending in_progress completed cancelled on_hold"`
 	Priority    *TaskPriority `json:"priority,omitempty" binding:"omitempty,oneof=low medium high critical"`
-	Tags        []string      `json:"tags,omitempty" binding:"omitempty,max=20,dive,notblank,max=50"`
-	AssignedTo  *string       `json:"assigned_to,omitempty" binding:"omitempty,notblank,max=100"`
+	Tags        []string      `json:"tags,omitempty" binding:"omitempty,max=20,dive,max=50"`
+	AssignedTo  *string       `json:"assigned_to,omitempty" binding:"omitempty,max=100"`
 	DueDate     *time.Time    `json:"due_date,omitempty" binding:"omitempty,validdate"`
 }
 
