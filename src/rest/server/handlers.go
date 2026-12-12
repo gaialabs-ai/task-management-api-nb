@@ -206,6 +206,12 @@ func respondNotFound(c *gin.Context, err error) {
 	})
 }
 
+func respondInternalError(c *gin.Context) {
+	c.JSON(http.StatusInternalServerError, models.ErrorResponse{
+		Error: models.ErrorDetail{Code: "INTERNAL_ERROR", Message: "an unexpected error occurred"},
+	})
+}
+
 // listTasks handles GET /tasks
 func (h *Handler) listTasks(c *gin.Context) {
 	var query models.ListTasksQuery
@@ -285,8 +291,7 @@ func (h *Handler) createTask(c *gin.Context) {
 
 	task, err := h.taskService.CreateTask(req)
 	if err != nil {
-		// Service-level validation (e.g. invalid priority)
-		respondValidationError(c, models.ValidationErrors{{Field: "body", Message: err.Error()}})
+		respondInternalError(c)
 		return
 	}
 
@@ -310,12 +315,8 @@ func (h *Handler) updateTask(c *gin.Context) {
 	if err != nil {
 		if err.Error() == fmt.Sprintf("task with ID %s not found", id) {
 			respondNotFound(c, err)
-		} else if strings.Contains(err.Error(), "invalid") {
-			respondValidationError(c, models.ValidationErrors{{Field: "body", Message: err.Error()}})
 		} else {
-			c.JSON(http.StatusInternalServerError, models.ErrorResponse{
-				Error: models.ErrorDetail{Code: "INTERNAL_ERROR", Message: err.Error()},
-			})
+			respondInternalError(c)
 		}
 		return
 	}
@@ -340,9 +341,7 @@ func (h *Handler) updateTaskStatus(c *gin.Context) {
 		if err.Error() == fmt.Sprintf("task with ID %s not found", id) {
 			respondNotFound(c, err)
 		} else {
-			c.JSON(http.StatusInternalServerError, models.ErrorResponse{
-				Error: models.ErrorDetail{Code: "INTERNAL_ERROR", Message: err.Error()},
-			})
+			respondInternalError(c)
 		}
 		return
 	}
