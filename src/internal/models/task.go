@@ -37,6 +37,17 @@ const (
 	SortOrderPriorityDesc  SortOrder = "priority_desc"
 )
 
+// IsValid reports whether the sort order is a known value
+func (o SortOrder) IsValid() bool {
+	switch o {
+	case SortOrderCreatedAtAsc, SortOrderCreatedAtDesc, SortOrderDueDateAsc,
+		SortOrderDueDateDesc, SortOrderPriorityAsc, SortOrderPriorityDesc:
+		return true
+	default:
+		return false
+	}
+}
+
 // Task represents a task in the system
 type Task struct {
 	ID          string       `json:"id"`
