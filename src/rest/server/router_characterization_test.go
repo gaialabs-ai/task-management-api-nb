@@ -144,7 +144,7 @@ func TestCharacterization_CORS(t *testing.T) {
 		assert.Equal(t, http.StatusOK, w.Code)
 		assert.Equal(t, "*", w.Header().Get("Access-Control-Allow-Origin"))
 		assert.Equal(t, "GET, POST, PUT, PATCH, DELETE, OPTIONS", w.Header().Get("Access-Control-Allow-Methods"))
-		assert.Equal(t, "Origin, Content-Type, Accept, Authorization", w.Header().Get("Access-Control-Allow-Headers"))
+		assert.Equal(t, "Origin, Content-Type, Accept, Authorization, X-Actor", w.Header().Get("Access-Control-Allow-Headers"))
 	})
 
 	t.Run("preflight returns 204 with empty body", func(t *testing.T) {
