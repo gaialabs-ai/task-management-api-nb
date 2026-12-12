@@ -9,7 +9,10 @@
 // persistent implementation open.
 package audit
 
-import "time"
+import (
+	"slices"
+	"time"
+)
 
 // Action is the kind of mutation an event records.
 type Action string
@@ -75,17 +78,8 @@ func (f Filter) Matches(e Event) bool {
 	if f.TaskID != "" && e.TaskID != f.TaskID {
 		return false
 	}
-	if len(f.Actions) > 0 {
-		found := false
-		for _, a := range f.Actions {
-			if a == e.Action {
-				found = true
-				break
-			}
-		}
-		if !found {
-			return false
-		}
+	if len(f.Actions) > 0 && !slices.Contains(f.Actions, e.Action) {
+		return false
 	}
 	if f.Actor != "" && e.Actor != f.Actor {
 		return false
