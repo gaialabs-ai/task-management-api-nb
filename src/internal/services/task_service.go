@@ -27,6 +27,14 @@ func NewTaskService() *TaskService {
 	return s
 }
 
+// NewTaskServiceEmpty creates a task service without any sample data.
+// NewTaskService (which seeds sample tasks) remains the production default.
+func NewTaskServiceEmpty() *TaskService {
+	return &TaskService{
+		tasks: make(map[string]*models.Task),
+	}
+}
+
 // initializeSampleData creates some sample tasks
 func (s *TaskService) initializeSampleData() {
 	sampleTasks := []models.CreateTaskRequest{
