@@ -1,0 +1,40 @@
+# Compiled binaries
+/src/server
+/src/bin/
+bin/
+*.exe
+*.exe~
+*.dll
+*.so
+*.dylib
+
+# Test binaries, coverage and profiling output
+*.test
+*.out
+*.prof
+coverage.txt
+coverage.html
+cover.out
+
+# Go workspace files
+go.work
+go.work.sum
+
+# Environment files
+.env
+.env.*
+!.env.example
+
+# Vendored dependencies (not used; modules are fetched via go mod download)
+vendor/
+
+# IDE / editor files
+.idea/
+.vscode/
+*.swp
+*.swo
+*~
+
+# OS files
+.DS_Store
+Thumbs.db

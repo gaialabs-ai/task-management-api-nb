@@ -1,10 +1,11 @@
 module github.com/cloudstreet-dev/REST-gRPC-in-33-Languages/code/go
 
-go 1.21
+go 1.22
 
 require (
-	github.com/gin-gonic/gin v1.9.1
+	github.com/gin-gonic/gin v1.10.0
 	github.com/google/uuid v1.5.0
+	github.com/stretchr/testify v1.9.0
 )
 
 require (
