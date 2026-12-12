@@ -3,6 +3,7 @@ package models
 import (
 	"fmt"
 	"strings"
+	"time"
 	"unicode/utf8"
 )
 
@@ -54,11 +55,22 @@ func (v ValidationErrors) orNil() error {
 }
 
 func validateTitle(errs *ValidationErrors, title string) {
+	validateRequiredText(errs, "title", title, TitleMaxLength)
+}
+
+// validateRequiredText checks that value is non-blank and at most max characters.
+func validateRequiredText(errs *ValidationErrors, field, value string, max int) {
 	switch {
-	case strings.TrimSpace(title) == "":
-		errs.add("title", "title is required and must not be blank")
-	case utf8.RuneCountInString(title) > TitleMaxLength:
-		errs.add("title", "title must be at most %d characters", TitleMaxLength)
+	case strings.TrimSpace(value) == "":
+		errs.add(field, "%s is required and must not be blank", field)
+	case utf8.RuneCountInString(value) > max:
+		errs.add(field, "%s must be at most %d characters", field, max)
+	}
+}
+
+func validateDueDate(errs *ValidationErrors, d *time.Time) {
+	if d != nil && d.IsZero() {
+		errs.add("due_date", "due_date must not be the zero time")
 	}
 }
 
@@ -108,9 +120,7 @@ func (r CreateTaskRequest) Validate() error {
 		errs.add("priority", "invalid priority: %s", r.Priority)
 	}
 	validateTags(&errs, r.Tags)
-	if r.DueDate != nil && r.DueDate.IsZero() {
-		errs.add("due_date", "due_date must not be the zero time")
-	}
+	validateDueDate(&errs, r.DueDate)
 	return errs.orNil()
 }
 
@@ -130,9 +140,7 @@ func (r UpdateTaskRequest) Validate() error {
 		errs.add("priority", "invalid priority: %s", *r.Priority)
 	}
 	validateTags(&errs, r.Tags)
-	if r.DueDate != nil && r.DueDate.IsZero() {
-		errs.add("due_date", "due_date must not be the zero time")
-	}
+	validateDueDate(&errs, r.DueDate)
 	return errs.orNil()
 }
 
@@ -173,15 +181,7 @@ func (q SearchTasksQuery) Validate() error {
 // Validate validates a create comment request.
 func (r CreateCommentRequest) Validate() error {
 	var errs ValidationErrors
-	if strings.TrimSpace(r.Author) == "" {
-		errs.add("author", "author is required and must not be blank")
-	} else if utf8.RuneCountInString(r.Author) > AuthorMaxLength {
-		errs.add("author", "author must be at most %d characters", AuthorMaxLength)
-	}
-	if strings.TrimSpace(r.Body) == "" {
-		errs.add("body", "body is required and must not be blank")
-	} else if utf8.RuneCountInString(r.Body) > CommentBodyMaxLength {
-		errs.add("body", "body must be at most %d characters", CommentBodyMaxLength)
-	}
+	validateRequiredText(&errs, "author", r.Author, AuthorMaxLength)
+	validateRequiredText(&errs, "body", r.Body, CommentBodyMaxLength)
 	return errs.orNil()
 }

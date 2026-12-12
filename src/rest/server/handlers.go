@@ -212,6 +212,18 @@ func respondInternalError(c *gin.Context) {
 	})
 }
 
+func isTaskNotFound(err error, id string) bool {
+	return err.Error() == fmt.Sprintf("task with ID %s not found", id)
+}
+
+// applyDefaultPageSize returns models.DefaultPageSize when n is unset (0).
+func applyDefaultPageSize(n int) int {
+	if n == 0 {
+		return models.DefaultPageSize
+	}
+	return n
+}
+
 // listTasks handles GET /tasks
 func (h *Handler) listTasks(c *gin.Context) {
 	var query models.ListTasksQuery
@@ -219,9 +231,7 @@ func (h *Handler) listTasks(c *gin.Context) {
 		respondValidationError(c, err)
 		return
 	}
-	if query.PageSize == 0 {
-		query.PageSize = models.DefaultPageSize
-	}
+	query.PageSize = applyDefaultPageSize(query.PageSize)
 	if err := query.Validate(); err != nil {
 		respondValidationError(c, err)
 		return
@@ -229,12 +239,7 @@ func (h *Handler) listTasks(c *gin.Context) {
 
 	response, err := h.taskService.ListTasks(query)
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, models.ErrorResponse{
-			Error: models.ErrorDetail{
-				Code:    "INTERNAL_ERROR",
-				Message: err.Error(),
-			},
-		})
+		respondInternalError(c)
 		return
 	}
 
@@ -248,9 +253,7 @@ func (h *Handler) searchTasks(c *gin.Context) {
 		respondValidationError(c, err)
 		return
 	}
-	if query.PageSize == 0 {
-		query.PageSize = models.DefaultPageSize
-	}
+	query.PageSize = applyDefaultPageSize(query.PageSize)
 	if err := query.Validate(); err != nil {
 		respondValidationError(c, err)
 		return
@@ -313,7 +316,7 @@ func (h *Handler) updateTask(c *gin.Context) {
 
 	task, err := h.taskService.UpdateTask(id, req)
 	if err != nil {
-		if err.Error() == fmt.Sprintf("task with ID %s not found", id) {
+		if isTaskNotFound(err, id) {
 			respondNotFound(c, err)
 		} else {
 			respondInternalError(c)
@@ -338,7 +341,7 @@ func (h *Handler) updateTaskStatus(c *gin.Context) {
 
 	task, err := h.taskService.UpdateTaskStatus(id, req.Status)
 	if err != nil {
-		if err.Error() == fmt.Sprintf("task with ID %s not found", id) {
+		if isTaskNotFound(err, id) {
 			respondNotFound(c, err)
 		} else {
 			respondInternalError(c)
