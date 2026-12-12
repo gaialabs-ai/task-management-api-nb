@@ -9,18 +9,14 @@ import (
 
 // Validation limits shared by models, handlers and tests.
 const (
-	TitleMinLength       = 1
 	TitleMaxLength       = 200
 	DescriptionMaxLength = 5000
 	MaxTags              = 20
-	TagMinLength         = 1
 	TagMaxLength         = 50
 	PageSizeMin          = 1
 	PageSizeMax          = 100
 	DefaultPageSize      = 20
-	AuthorMinLength      = 1
 	AuthorMaxLength      = 100
-	CommentBodyMinLength = 1
 	CommentBodyMaxLength = 5000
 )
 
