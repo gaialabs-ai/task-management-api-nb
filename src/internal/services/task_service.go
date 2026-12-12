@@ -3,9 +3,6 @@ package services
 import (
 	"context"
 	"fmt"
-	"sort"
-	"strconv"
-	"strings"
 	"sync"
 	"time"
 
@@ -52,70 +49,6 @@ func (s *TaskService) initializeSampleData() {
 			logging.FromContext(ctx).Error("failed to create sample task", "error", err)
 		}
 	}
-}
-
-// ListTasks returns a paginated list of tasks with optional filters
-func (s *TaskService) ListTasks(ctx context.Context, query models.ListTasksQuery) (*models.ListTasksResponse, error) {
-	s.mu.RLock()
-	defer s.mu.RUnlock()
-
-	// Convert map to slice for filtering and sorting
-	var tasks []*models.Task
-	for _, task := range s.tasks {
-		tasks = append(tasks, task)
-	}
-
-	// Apply filters
-	tasks = s.filterTasks(tasks, query)
-
-	// Apply sorting
-	s.sortTasks(tasks, query.SortOrder)
-
-	// Apply pagination
-	totalCount := len(tasks)
-	pageSize := query.PageSize
-	if pageSize <= 0 {
-		pageSize = 20
-	}
-	if pageSize > 100 {
-		pageSize = 100
-	}
-
-	startIndex := 0
-	if query.PageToken != "" {
-		if idx, err := strconv.Atoi(query.PageToken); err == nil {
-			startIndex = idx
-		}
-	}
-
-	endIndex := startIndex + pageSize
-	if endIndex > totalCount {
-		endIndex = totalCount
-	}
-
-	var paginatedTasks []models.Task
-	if startIndex < totalCount {
-		for _, task := range tasks[startIndex:endIndex] {
-			paginatedTasks = append(paginatedTasks, *task)
-		}
-	}
-
-	var nextPageToken string
-	if endIndex < totalCount {
-		nextPageToken = strconv.Itoa(endIndex)
-	}
-
-	logging.FromContext(ctx).Debug("tasks listed",
-		"total_count", totalCount,
-		"returned", len(paginatedTasks),
-		"page_size", pageSize,
-	)
-
-	return &models.ListTasksResponse{
-		Tasks:         paginatedTasks,
-		NextPageToken: nextPageToken,
-		TotalCount:    totalCount,
-	}, nil
 }
 
 // taskNotFound logs the miss and returns the standard not-found error.
@@ -280,68 +213,6 @@ func (s *TaskService) GetStats(ctx context.Context) *models.TaskStats {
 	return stats
 }
 
-// SearchTasks performs a case-insensitive full-text search across task titles,
-// descriptions, and tags. Returns matching tasks ordered by relevance (title
-// matches first, then description, then tags).
-func (s *TaskService) SearchTasks(ctx context.Context, query models.SearchTasksQuery) *models.SearchTasksResponse {
-	s.mu.RLock()
-	defer s.mu.RUnlock()
-
-	q := strings.ToLower(query.Query)
-	type scored struct {
-		task  *models.Task
-		score int
-	}
-
-	var matches []scored
-	for _, task := range s.tasks {
-		score := 0
-		if strings.Contains(strings.ToLower(task.Title), q) {
-			score += 3
-		}
-		if strings.Contains(strings.ToLower(task.Description), q) {
-			score += 2
-		}
-		for _, tag := range task.Tags {
-			if strings.Contains(strings.ToLower(tag), q) {
-				score += 1
-				break
-			}
-		}
-		if score > 0 {
-			matches = append(matches, scored{task: task, score: score})
-		}
-	}
-
-	sort.Slice(matches, func(i, j int) bool {
-		return matches[i].score > matches[j].score
-	})
-
-	limit := query.PageSize
-	if limit <= 0 {
-		limit = 20
-	}
-	if limit > len(matches) {
-		limit = len(matches)
-	}
-
-	tasks := make([]models.Task, 0, limit)
-	for _, m := range matches[:limit] {
-		tasks = append(tasks, *m.task)
-	}
-
-	logging.FromContext(ctx).Debug("tasks searched",
-		"total_count", len(matches),
-		"returned", len(tasks),
-	)
-
-	return &models.SearchTasksResponse{
-		Tasks:      tasks,
-		TotalCount: len(matches),
-		Query:      query.Query,
-	}
-}
-
 // DeleteTask deletes a task by ID
 func (s *TaskService) DeleteTask(ctx context.Context, id string) error {
 	s.mu.Lock()
@@ -354,101 +225,4 @@ func (s *TaskService) DeleteTask(ctx context.Context, id string) error {
 	delete(s.tasks, id)
 	logging.FromContext(ctx).Info("task deleted", "task_id", id)
 	return nil
-}
-
-// filterTasks applies filters to the task list
-func (s *TaskService) filterTasks(tasks []*models.Task, query models.ListTasksQuery) []*models.Task {
-	var filtered []*models.Task
-
-	for _, task := range tasks {
-		// Filter by status
-		if query.Status != "" && task.Status != query.Status {
-			continue
-		}
-
-		// Filter by assigned user
-		if query.AssignedTo != "" {
-			if task.AssignedTo == nil || *task.AssignedTo != query.AssignedTo {
-				continue
-			}
-		}
-
-		// Filter by tags
-		if query.Tags != "" {
-			tags := strings.Split(query.Tags, ",")
-			hasAllTags := true
-			for _, tag := range tags {
-				tag = strings.TrimSpace(tag)
-				found := false
-				for _, taskTag := range task.Tags {
-					if taskTag == tag {
-						found = true
-						break
-					}
-				}
-				if !found {
-					hasAllTags = false
-					break
-				}
-			}
-			if !hasAllTags {
-				continue
-			}
-		}
-
-		filtered = append(filtered, task)
-	}
-
-	return filtered
-}
-
-// sortTasks sorts tasks based on the specified order
-func (s *TaskService) sortTasks(tasks []*models.Task, order models.SortOrder) {
-	// Deterministic base order (created_at, then ID) so ties and the default
-	// order are stable across requests; the stable sorts below preserve it.
-	sort.Slice(tasks, func(i, j int) bool {
-		if !tasks[i].CreatedAt.Equal(tasks[j].CreatedAt) {
-			return tasks[i].CreatedAt.Before(tasks[j].CreatedAt)
-		}
-		return tasks[i].ID < tasks[j].ID
-	})
-
-	switch order {
-	case models.SortOrderCreatedAtAsc:
-		sort.SliceStable(tasks, func(i, j int) bool {
-			return tasks[i].CreatedAt.Before(tasks[j].CreatedAt)
-		})
-	case models.SortOrderCreatedAtDesc:
-		sort.SliceStable(tasks, func(i, j int) bool {
-			return tasks[i].CreatedAt.After(tasks[j].CreatedAt)
-		})
-	case models.SortOrderDueDateAsc:
-		sort.SliceStable(tasks, func(i, j int) bool {
-			if tasks[i].DueDate == nil {
-				return false
-			}
-			if tasks[j].DueDate == nil {
-				return true
-			}
-			return tasks[i].DueDate.Before(*tasks[j].DueDate)
-		})
-	case models.SortOrderDueDateDesc:
-		sort.SliceStable(tasks, func(i, j int) bool {
-			if tasks[i].DueDate == nil {
-				return false
-			}
-			if tasks[j].DueDate == nil {
-				return true
-			}
-			return tasks[i].DueDate.After(*tasks[j].DueDate)
-		})
-	case models.SortOrderPriorityAsc:
-		sort.SliceStable(tasks, func(i, j int) bool {
-			return tasks[i].Priority.GetValue() < tasks[j].Priority.GetValue()
-		})
-	case models.SortOrderPriorityDesc:
-		sort.SliceStable(tasks, func(i, j int) bool {
-			return tasks[i].Priority.GetValue() > tasks[j].Priority.GetValue()
-		})
-	}
 }

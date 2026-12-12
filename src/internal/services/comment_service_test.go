@@ -55,7 +55,7 @@ func TestListComments(t *testing.T) {
 	ctx := context.Background()
 	cs, taskID := newCommentFixture(t)
 
-	empty, err := cs.ListComments(ctx, taskID)
+	empty, err := cs.ListComments(ctx, taskID, models.ListCommentsQuery{})
 	if err != nil || empty.Total != 0 || empty.Comments == nil || len(empty.Comments) != 0 {
 		t.Fatalf("expected empty non-nil list, got %+v err %v", empty, err)
 	}
@@ -66,7 +66,7 @@ func TestListComments(t *testing.T) {
 	cs.comments[taskID][0].CreatedAt = time.Now().Add(-time.Hour)
 	cs.comments[taskID][1].CreatedAt = time.Now()
 
-	resp, err := cs.ListComments(ctx, taskID)
+	resp, err := cs.ListComments(ctx, taskID, models.ListCommentsQuery{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -74,7 +74,7 @@ func TestListComments(t *testing.T) {
 		t.Errorf("unexpected ordering: %+v", resp)
 	}
 
-	if _, err := cs.ListComments(ctx, "nope"); err == nil || err.Error() != "task with ID nope not found" {
+	if _, err := cs.ListComments(ctx, "nope", models.ListCommentsQuery{}); err == nil || err.Error() != "task with ID nope not found" {
 		t.Errorf("expected not found error, got %v", err)
 	}
 }
@@ -113,7 +113,7 @@ func TestDeleteComment(t *testing.T) {
 		})
 	}
 
-	resp, _ := cs.ListComments(ctx, taskID)
+	resp, _ := cs.ListComments(ctx, taskID, models.ListCommentsQuery{})
 	if resp.Total != 0 {
 		t.Errorf("expected no comments left, got %d", resp.Total)
 	}
@@ -136,7 +136,7 @@ func TestCommentServiceConcurrency(t *testing.T) {
 					return
 				}
 				id := c.ID
-				if _, err := cs.ListComments(ctx, taskID); err != nil {
+				if _, err := cs.ListComments(ctx, taskID, models.ListCommentsQuery{}); err != nil {
 					t.Errorf("list: %v", err)
 				}
 				if i%2 == 0 {
@@ -149,7 +149,7 @@ func TestCommentServiceConcurrency(t *testing.T) {
 	}
 	wg.Wait()
 
-	resp, err := cs.ListComments(ctx, taskID)
+	resp, err := cs.ListComments(ctx, taskID, models.ListCommentsQuery{})
 	if err != nil || resp.Total != 8*10 {
 		t.Errorf("total = %v (err %v), want 80", resp, err)
 	}
