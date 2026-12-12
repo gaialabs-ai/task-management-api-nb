@@ -1,12 +1,12 @@
 package services
 
 import (
-	"fmt"
 	"sort"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"github.com/cloudstreet-dev/REST-gRPC-in-33-Languages/code/go/internal/models"
 	"github.com/google/uuid"
@@ -25,6 +25,14 @@ func NewTaskService() *TaskService {
 	}
 	s.initializeSampleData()
 	return s
+}
+
+// NewTaskServiceEmpty creates a task service without any sample data.
+// NewTaskService (which seeds sample tasks) remains the production default.
+func NewTaskServiceEmpty() *TaskService {
+	return &TaskService{
+		tasks: make(map[string]*models.Task),
+	}
 }
 
 // initializeSampleData creates some sample tasks
@@ -51,6 +59,21 @@ func (s *TaskService) initializeSampleData() {
 
 // ListTasks returns a paginated list of tasks with optional filters
 func (s *TaskService) ListTasks(query models.ListTasksQuery) (*models.ListTasksResponse, error) {
+	if query.Status != "" && !query.Status.IsValid() {
+		return nil, newValidation("status", "must be a valid task status")
+	}
+	if query.SortOrder != "" && !query.SortOrder.IsValid() {
+		return nil, newValidation("sort_order", "must be a valid sort order")
+	}
+	startIndex := 0
+	if query.PageToken != "" {
+		idx, err := strconv.Atoi(query.PageToken)
+		if err != nil || idx < 0 {
+			return nil, newValidation("page_token", "must be a non-negative integer")
+		}
+		startIndex = idx
+	}
+
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
@@ -74,13 +97,6 @@ func (s *TaskService) ListTasks(query models.ListTasksQuery) (*models.ListTasksR
 	}
 	if pageSize > 100 {
 		pageSize = 100
-	}
-
-	startIndex := 0
-	if query.PageToken != "" {
-		if idx, err := strconv.Atoi(query.PageToken); err == nil {
-			startIndex = idx
-		}
 	}
 
 	endIndex := startIndex + pageSize
@@ -114,7 +130,7 @@ func (s *TaskService) GetTask(id string) (*models.Task, error) {
 
 	task, exists := s.tasks[id]
 	if !exists {
-		return nil, fmt.Errorf("task with ID %s not found", id)
+		return nil, newNotFound("task", id)
 	}
 
 	return task, nil
@@ -122,6 +138,13 @@ func (s *TaskService) GetTask(id string) (*models.Task, error) {
 
 // CreateTask creates a new task
 func (s *TaskService) CreateTask(req models.CreateTaskRequest) (*models.Task, error) {
+	if err := validateTitle(req.Title); err != nil {
+		return nil, err
+	}
+	if req.Priority != "" && !req.Priority.IsValid() {
+		return nil, newValidation("priority", "must be one of: low, medium, high, critical")
+	}
+
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
@@ -145,11 +168,6 @@ func (s *TaskService) CreateTask(req models.CreateTaskRequest) (*models.Task, er
 		task.Priority = models.TaskPriorityMedium
 	}
 
-	// Validate priority
-	if !task.Priority.IsValid() {
-		return nil, fmt.Errorf("invalid priority: %s", task.Priority)
-	}
-
 	// Initialize empty tags slice if nil
 	if task.Tags == nil {
 		task.Tags = []string{}
@@ -161,12 +179,25 @@ func (s *TaskService) CreateTask(req models.CreateTaskRequest) (*models.Task, er
 
 // UpdateTask updates an existing task
 func (s *TaskService) UpdateTask(id string, req models.UpdateTaskRequest) (*models.Task, error) {
+	// Validate before taking the lock or mutating anything.
+	if req.Title != nil {
+		if err := validateTitle(*req.Title); err != nil {
+			return nil, err
+		}
+	}
+	if req.Status != nil && !req.Status.IsValid() {
+		return nil, newValidation("status", "must be one of: pending, in_progress, completed, cancelled, on_hold")
+	}
+	if req.Priority != nil && !req.Priority.IsValid() {
+		return nil, newValidation("priority", "must be one of: low, medium, high, critical")
+	}
+
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
 	task, exists := s.tasks[id]
 	if !exists {
-		return nil, fmt.Errorf("task with ID %s not found", id)
+		return nil, newNotFound("task", id)
 	}
 
 	// Update fields if provided
@@ -177,11 +208,8 @@ func (s *TaskService) UpdateTask(id string, req models.UpdateTaskRequest) (*mode
 		task.Description = *req.Description
 	}
 	if req.Status != nil {
-		if !req.Status.IsValid() {
-			return nil, fmt.Errorf("invalid status: %s", *req.Status)
-		}
 		task.Status = *req.Status
-		
+
 		// Set completed time if status changes to completed
 		if task.Status == models.TaskStatusCompleted && task.CompletedAt == nil {
 			now := time.Now()
@@ -189,9 +217,6 @@ func (s *TaskService) UpdateTask(id string, req models.UpdateTaskRequest) (*mode
 		}
 	}
 	if req.Priority != nil {
-		if !req.Priority.IsValid() {
-			return nil, fmt.Errorf("invalid priority: %s", *req.Priority)
-		}
 		task.Priority = *req.Priority
 	}
 	if req.Tags != nil {
@@ -206,6 +231,17 @@ func (s *TaskService) UpdateTask(id string, req models.UpdateTaskRequest) (*mode
 
 	task.UpdatedAt = time.Now()
 	return task, nil
+}
+
+// validateTitle enforces the title domain rules (non-blank, at most 200 characters).
+func validateTitle(title string) error {
+	if strings.TrimSpace(title) == "" {
+		return newValidation("title", "must not be blank")
+	}
+	if utf8.RuneCountInString(title) > 200 {
+		return newValidation("title", "must be at most 200 characters")
+	}
+	return nil
 }
 
 // UpdateTaskStatus updates the status of a task
@@ -310,7 +346,7 @@ func (s *TaskService) DeleteTask(id string) error {
 	defer s.mu.Unlock()
 
 	if _, exists := s.tasks[id]; !exists {
-		return fmt.Errorf("task with ID %s not found", id)
+		return newNotFound("task", id)
 	}
 
 	delete(s.tasks, id)
