@@ -1,6 +1,8 @@
 package models
 
 import (
+	"fmt"
+	"strings"
 	"time"
 )
 
@@ -81,8 +83,9 @@ type UpdateTaskStatusRequest struct {
 
 // SearchTasksQuery represents query parameters for searching tasks
 type SearchTasksQuery struct {
-	Query    string `form:"q" binding:"required,min=1"`
-	PageSize int    `form:"page_size,default=20" binding:"min=1,max=100"`
+	Query     string `form:"q" binding:"required,min=1"`
+	PageSize  int    `form:"page_size,default=20" binding:"min=1,max=100"`
+	PageToken string `form:"page_token"`
 }
 
 // SearchTasksResponse represents the response for searching tasks
@@ -90,16 +93,188 @@ type SearchTasksResponse struct {
 	Tasks      []Task `json:"tasks"`
 	TotalCount int    `json:"total_count"`
 	Query      string `json:"query"`
+	// NextPageToken is an opaque keyset cursor; omitted on the last page.
+	NextPageToken string `json:"next_page_token,omitempty"`
 }
 
-// ListTasksQuery represents query parameters for listing tasks
+// ListTasksQuery represents query parameters for listing tasks.
+//
+// Status and Priority accept a comma-separated list of values (e.g.
+// "status=pending,on_hold"); a task matches if it has any of them. Date
+// filters accept RFC 3339 timestamps or YYYY-MM-DD and are inclusive. Call
+// Validate to parse and check the filters.
 type ListTasksQuery struct {
-	PageSize   int        `form:"page_size,default=20" binding:"min=1,max=100"`
-	PageToken  string     `form:"page_token"`
-	Status     TaskStatus `form:"status"`
-	AssignedTo string     `form:"assigned_to"`
-	Tags       string     `form:"tags"`
-	SortOrder  SortOrder  `form:"sort_order"`
+	PageSize      int        `form:"page_size,default=20" binding:"min=1,max=100"`
+	PageToken     string     `form:"page_token"`
+	Status        TaskStatus `form:"status"`
+	Priority      string     `form:"priority"`
+	AssignedTo    string     `form:"assigned_to"`
+	CreatedBy     string     `form:"created_by"`
+	Tags          string     `form:"tags"`
+	DueAfter      string     `form:"due_after"`
+	DueBefore     string     `form:"due_before"`
+	CreatedAfter  string     `form:"created_after"`
+	CreatedBefore string     `form:"created_before"`
+	SortOrder     SortOrder  `form:"sort_order"`
+}
+
+// ValidationError describes invalid client input; handlers map it to
+// 400 VALIDATION_ERROR.
+type ValidationError struct {
+	Message string
+}
+
+func (e *ValidationError) Error() string { return e.Message }
+
+func validationErrorf(format string, args ...interface{}) error {
+	return &ValidationError{Message: fmt.Sprintf(format, args...)}
+}
+
+// TaskFilters is the validated, parsed form of the filter fields of a
+// ListTasksQuery. Zero values mean "no constraint".
+type TaskFilters struct {
+	Statuses      []TaskStatus
+	Priorities    []TaskPriority
+	AssignedTo    string
+	CreatedBy     string
+	Tags          []string
+	DueAfter      *time.Time
+	DueBefore     *time.Time
+	CreatedAfter  *time.Time
+	CreatedBefore *time.Time
+}
+
+// Validate parses and validates the filter fields. Enum values are checked with
+// IsValid(); malformed dates and inverted ranges are rejected with a
+// *ValidationError.
+func (q ListTasksQuery) Validate() (*TaskFilters, error) {
+	f := &TaskFilters{AssignedTo: q.AssignedTo, CreatedBy: q.CreatedBy}
+
+	for _, v := range splitList(string(q.Status)) {
+		st := TaskStatus(v)
+		if !st.IsValid() {
+			return nil, validationErrorf("invalid status: %s", v)
+		}
+		f.Statuses = append(f.Statuses, st)
+	}
+	for _, v := range splitList(q.Priority) {
+		pr := TaskPriority(v)
+		if !pr.IsValid() {
+			return nil, validationErrorf("invalid priority: %s", v)
+		}
+		f.Priorities = append(f.Priorities, pr)
+	}
+	f.Tags = splitList(q.Tags)
+
+	var err error
+	if f.DueAfter, err = parseFilterTime("due_after", q.DueAfter); err != nil {
+		return nil, err
+	}
+	if f.DueBefore, err = parseFilterTime("due_before", q.DueBefore); err != nil {
+		return nil, err
+	}
+	if f.CreatedAfter, err = parseFilterTime("created_after", q.CreatedAfter); err != nil {
+		return nil, err
+	}
+	if f.CreatedBefore, err = parseFilterTime("created_before", q.CreatedBefore); err != nil {
+		return nil, err
+	}
+	if f.DueAfter != nil && f.DueBefore != nil && f.DueAfter.After(*f.DueBefore) {
+		return nil, validationErrorf("due_after must not be later than due_before")
+	}
+	if f.CreatedAfter != nil && f.CreatedBefore != nil && f.CreatedAfter.After(*f.CreatedBefore) {
+		return nil, validationErrorf("created_after must not be later than created_before")
+	}
+	return f, nil
+}
+
+// splitList splits a comma-separated value, trimming blanks and dropping empties.
+func splitList(s string) []string {
+	var out []string
+	for _, part := range strings.Split(s, ",") {
+		if part = strings.TrimSpace(part); part != "" {
+			out = append(out, part)
+		}
+	}
+	return out
+}
+
+// parseFilterTime parses an RFC 3339 timestamp or a YYYY-MM-DD date.
+func parseFilterTime(name, v string) (*time.Time, error) {
+	if v == "" {
+		return nil, nil
+	}
+	for _, layout := range []string{time.RFC3339Nano, "2006-01-02"} {
+		if t, err := time.Parse(layout, v); err == nil {
+			return &t, nil
+		}
+	}
+	return nil, validationErrorf("invalid %s: %q (expected RFC 3339 or YYYY-MM-DD)", name, v)
+}
+
+// Matches reports whether a task satisfies every filter (AND across fields,
+// OR within a multi-value field, all-of for tags).
+func (f *TaskFilters) Matches(t *Task) bool {
+	if len(f.Statuses) > 0 && !containsStatus(f.Statuses, t.Status) {
+		return false
+	}
+	if len(f.Priorities) > 0 && !containsPriority(f.Priorities, t.Priority) {
+		return false
+	}
+	if f.AssignedTo != "" && (t.AssignedTo == nil || *t.AssignedTo != f.AssignedTo) {
+		return false
+	}
+	if f.CreatedBy != "" && t.CreatedBy != f.CreatedBy {
+		return false
+	}
+	for _, tag := range f.Tags {
+		found := false
+		for _, tt := range t.Tags {
+			if tt == tag {
+				found = true
+				break
+			}
+		}
+		if !found {
+			return false
+		}
+	}
+	if f.DueAfter != nil || f.DueBefore != nil {
+		if t.DueDate == nil {
+			return false
+		}
+		if f.DueAfter != nil && t.DueDate.Before(*f.DueAfter) {
+			return false
+		}
+		if f.DueBefore != nil && t.DueDate.After(*f.DueBefore) {
+			return false
+		}
+	}
+	if f.CreatedAfter != nil && t.CreatedAt.Before(*f.CreatedAfter) {
+		return false
+	}
+	if f.CreatedBefore != nil && t.CreatedAt.After(*f.CreatedBefore) {
+		return false
+	}
+	return true
+}
+
+func containsStatus(list []TaskStatus, s TaskStatus) bool {
+	for _, v := range list {
+		if v == s {
+			return true
+		}
+	}
+	return false
+}
+
+func containsPriority(list []TaskPriority, p TaskPriority) bool {
+	for _, v := range list {
+		if v == p {
+			return true
+		}
+	}
+	return false
 }
 
 // ListTasksResponse represents the response for listing tasks

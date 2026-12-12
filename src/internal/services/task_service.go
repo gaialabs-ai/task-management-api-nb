@@ -4,14 +4,14 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
-	"sort"
-	"strconv"
+	"math"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/cloudstreet-dev/REST-gRPC-in-33-Languages/code/go/internal/logging"
 	"github.com/cloudstreet-dev/REST-gRPC-in-33-Languages/code/go/internal/models"
+	"github.com/cloudstreet-dev/REST-gRPC-in-33-Languages/code/go/internal/pagination"
 	"github.com/google/uuid"
 )
 
@@ -52,67 +52,80 @@ func (s *TaskService) initializeSampleData() {
 	}
 }
 
-// ListTasks returns a paginated list of tasks with optional filters
+// listSpec returns the keyset ordering for a sort order. The default order is
+// created_at ascending; created_at is immutable so cursors stay stable while
+// tasks are mutated. Every ordering ends with an id tie-break.
+func listSpec(order models.SortOrder) pagination.Spec[*models.Task] {
+	id := func(t *models.Task) string { return t.ID }
+	createdKey := func(t *models.Task) int64 { return t.CreatedAt.UnixNano() }
+	// Tasks without a due date sort last in both directions.
+	dueKey := func(missing int64) func(*models.Task) int64 {
+		return func(t *models.Task) int64 {
+			if t.DueDate == nil {
+				return missing
+			}
+			return t.DueDate.UnixNano()
+		}
+	}
+	prioKey := func(t *models.Task) int64 { return int64(t.Priority.GetValue()) }
+
+	switch order {
+	case models.SortOrderCreatedAtDesc:
+		return pagination.Spec[*models.Task]{Name: string(order), Key: createdKey, ID: id, Desc: true}
+	case models.SortOrderDueDateAsc:
+		return pagination.Spec[*models.Task]{Name: string(order), Key: dueKey(math.MaxInt64), ID: id}
+	case models.SortOrderDueDateDesc:
+		return pagination.Spec[*models.Task]{Name: string(order), Key: dueKey(math.MinInt64), ID: id, Desc: true}
+	case models.SortOrderPriorityAsc:
+		return pagination.Spec[*models.Task]{Name: string(order), Key: prioKey, ID: id}
+	case models.SortOrderPriorityDesc:
+		return pagination.Spec[*models.Task]{Name: string(order), Key: prioKey, ID: id, Desc: true}
+	default: // created_at_asc, "" and unknown values
+		return pagination.Spec[*models.Task]{Name: string(models.SortOrderCreatedAtAsc), Key: createdKey, ID: id}
+	}
+}
+
+// ListTasks returns a keyset-paginated list of tasks with optional filters.
+// Invalid filters return *models.ValidationError and invalid page tokens wrap
+// pagination.ErrInvalidToken.
 func (s *TaskService) ListTasks(ctx context.Context, query models.ListTasksQuery) (*models.ListTasksResponse, error) {
+	filters, err := query.Validate()
+	if err != nil {
+		logging.FromContext(ctx).Info("task list rejected", slog.String("reason", "invalid_filter"))
+		return nil, err
+	}
+
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
-	// Convert map to slice for filtering and sorting
-	var tasks []*models.Task
+	tasks := make([]*models.Task, 0, len(s.tasks))
 	for _, task := range s.tasks {
-		tasks = append(tasks, task)
-	}
-
-	// Apply filters
-	tasks = s.filterTasks(tasks, query)
-
-	// Apply sorting
-	s.sortTasks(tasks, query.SortOrder)
-
-	// Apply pagination
-	totalCount := len(tasks)
-	pageSize := query.PageSize
-	if pageSize <= 0 {
-		pageSize = 20
-	}
-	if pageSize > 100 {
-		pageSize = 100
-	}
-
-	startIndex := 0
-	if query.PageToken != "" {
-		if idx, err := strconv.Atoi(query.PageToken); err == nil {
-			startIndex = idx
+		if filters.Matches(task) {
+			tasks = append(tasks, task)
 		}
 	}
 
-	endIndex := startIndex + pageSize
-	if endIndex > totalCount {
-		endIndex = totalCount
+	page, err := pagination.Paginate(tasks, listSpec(query.SortOrder), query.PageSize, query.PageToken)
+	if err != nil {
+		logging.FromContext(ctx).Info("task list rejected", slog.String("reason", "invalid_page_token"))
+		return nil, err
 	}
 
 	var paginatedTasks []models.Task
-	if startIndex < totalCount {
-		for _, task := range tasks[startIndex:endIndex] {
-			paginatedTasks = append(paginatedTasks, *task)
-		}
-	}
-
-	var nextPageToken string
-	if endIndex < totalCount {
-		nextPageToken = strconv.Itoa(endIndex)
+	for _, task := range page.Items {
+		paginatedTasks = append(paginatedTasks, *task)
 	}
 
 	logging.FromContext(ctx).Debug("tasks listed",
-		slog.Int("total_count", totalCount),
+		slog.Int("total_count", page.TotalCount),
 		slog.Int("returned", len(paginatedTasks)),
-		slog.Int("page_size", pageSize),
+		slog.Int("page_size", pagination.ClampPageSize(query.PageSize)),
 	)
 
 	return &models.ListTasksResponse{
 		Tasks:         paginatedTasks,
-		NextPageToken: nextPageToken,
-		TotalCount:    totalCount,
+		NextPageToken: page.NextPageToken,
+		TotalCount:    page.TotalCount,
 	}, nil
 }
 
@@ -201,7 +214,7 @@ func (s *TaskService) UpdateTask(ctx context.Context, id string, req models.Upda
 			return nil, fmt.Errorf("invalid status: %s", *req.Status)
 		}
 		task.Status = *req.Status
-		
+
 		// Set completed time if status changes to completed
 		if task.Status == models.TaskStatusCompleted && task.CompletedAt == nil {
 			now := time.Now()
@@ -275,20 +288,31 @@ func (s *TaskService) GetStats(ctx context.Context) *models.TaskStats {
 	return stats
 }
 
+// searchSpec orders matches by relevance score (descending) then id.
+var searchSpec = pagination.Spec[scoredTask]{
+	Name: "relevance",
+	Key:  func(m scoredTask) int64 { return int64(m.score) },
+	ID:   func(m scoredTask) string { return m.task.ID },
+	Desc: true,
+}
+
+type scoredTask struct {
+	task  *models.Task
+	score int
+}
+
 // SearchTasks performs a case-insensitive full-text search across task titles,
-// descriptions, and tags. Returns matching tasks ordered by relevance (title
-// matches first, then description, then tags).
-func (s *TaskService) SearchTasks(ctx context.Context, query models.SearchTasksQuery) *models.SearchTasksResponse {
+// descriptions, and tags. Results are ordered by relevance (title matches
+// first, then description, then tags) with an id tie-break and are paginated
+// with opaque keyset cursors. An invalid page token wraps
+// pagination.ErrInvalidToken.
+func (s *TaskService) SearchTasks(ctx context.Context, query models.SearchTasksQuery) (*models.SearchTasksResponse, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
 	q := strings.ToLower(query.Query)
-	type scored struct {
-		task  *models.Task
-		score int
-	}
 
-	var matches []scored
+	var matches []scoredTask
 	for _, task := range s.tasks {
 		score := 0
 		if strings.Contains(strings.ToLower(task.Title), q) {
@@ -304,38 +328,33 @@ func (s *TaskService) SearchTasks(ctx context.Context, query models.SearchTasksQ
 			}
 		}
 		if score > 0 {
-			matches = append(matches, scored{task: task, score: score})
+			matches = append(matches, scoredTask{task: task, score: score})
 		}
 	}
 
-	sort.Slice(matches, func(i, j int) bool {
-		return matches[i].score > matches[j].score
-	})
-
-	limit := query.PageSize
-	if limit <= 0 {
-		limit = 20
-	}
-	if limit > len(matches) {
-		limit = len(matches)
+	page, err := pagination.Paginate(matches, searchSpec, query.PageSize, query.PageToken)
+	if err != nil {
+		logging.FromContext(ctx).Info("task search rejected", slog.String("reason", "invalid_page_token"))
+		return nil, err
 	}
 
-	tasks := make([]models.Task, 0, limit)
-	for _, m := range matches[:limit] {
+	tasks := make([]models.Task, 0, len(page.Items))
+	for _, m := range page.Items {
 		tasks = append(tasks, *m.task)
 	}
 
 	// The search text itself is intentionally not logged.
 	logging.FromContext(ctx).Debug("tasks searched",
-		slog.Int("matches", len(matches)),
+		slog.Int("matches", page.TotalCount),
 		slog.Int("returned", len(tasks)),
 	)
 
 	return &models.SearchTasksResponse{
-		Tasks:      tasks,
-		TotalCount: len(matches),
-		Query:      query.Query,
-	}
+		Tasks:         tasks,
+		TotalCount:    page.TotalCount,
+		Query:         query.Query,
+		NextPageToken: page.NextPageToken,
+	}, nil
 }
 
 // DeleteTask deletes a task by ID
@@ -351,92 +370,4 @@ func (s *TaskService) DeleteTask(ctx context.Context, id string) error {
 	delete(s.tasks, id)
 	logging.FromContext(ctx).Info("task deleted", slog.String("task_id", id))
 	return nil
-}
-
-// filterTasks applies filters to the task list
-func (s *TaskService) filterTasks(tasks []*models.Task, query models.ListTasksQuery) []*models.Task {
-	var filtered []*models.Task
-
-	for _, task := range tasks {
-		// Filter by status
-		if query.Status != "" && task.Status != query.Status {
-			continue
-		}
-
-		// Filter by assigned user
-		if query.AssignedTo != "" {
-			if task.AssignedTo == nil || *task.AssignedTo != query.AssignedTo {
-				continue
-			}
-		}
-
-		// Filter by tags
-		if query.Tags != "" {
-			tags := strings.Split(query.Tags, ",")
-			hasAllTags := true
-			for _, tag := range tags {
-				tag = strings.TrimSpace(tag)
-				found := false
-				for _, taskTag := range task.Tags {
-					if taskTag == tag {
-						found = true
-						break
-					}
-				}
-				if !found {
-					hasAllTags = false
-					break
-				}
-			}
-			if !hasAllTags {
-				continue
-			}
-		}
-
-		filtered = append(filtered, task)
-	}
-
-	return filtered
-}
-
-// sortTasks sorts tasks based on the specified order
-func (s *TaskService) sortTasks(tasks []*models.Task, order models.SortOrder) {
-	switch order {
-	case models.SortOrderCreatedAtAsc:
-		sort.Slice(tasks, func(i, j int) bool {
-			return tasks[i].CreatedAt.Before(tasks[j].CreatedAt)
-		})
-	case models.SortOrderCreatedAtDesc:
-		sort.Slice(tasks, func(i, j int) bool {
-			return tasks[i].CreatedAt.After(tasks[j].CreatedAt)
-		})
-	case models.SortOrderDueDateAsc:
-		sort.Slice(tasks, func(i, j int) bool {
-			if tasks[i].DueDate == nil {
-				return false
-			}
-			if tasks[j].DueDate == nil {
-				return true
-			}
-			return tasks[i].DueDate.Before(*tasks[j].DueDate)
-		})
-	case models.SortOrderDueDateDesc:
-		sort.Slice(tasks, func(i, j int) bool {
-			if tasks[i].DueDate == nil {
-				return false
-			}
-			if tasks[j].DueDate == nil {
-				return true
-			}
-			return tasks[i].DueDate.After(*tasks[j].DueDate)
-		})
-	case models.SortOrderPriorityAsc:
-		sort.Slice(tasks, func(i, j int) bool {
-			return tasks[i].Priority.GetValue() < tasks[j].Priority.GetValue()
-		})
-	case models.SortOrderPriorityDesc:
-		sort.Slice(tasks, func(i, j int) bool {
-			return tasks[i].Priority.GetValue() > tasks[j].Priority.GetValue()
-		})
-	}
 }

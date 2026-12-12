@@ -63,7 +63,8 @@ func TestServices_LogViaContextLogger(t *testing.T) {
 	require.NoError(t, err)
 	_, err = ts.ListTasks(ctx, models.ListTasksQuery{PageSize: 10})
 	require.NoError(t, err)
-	ts.SearchTasks(ctx, models.SearchTasksQuery{Query: secretSearch, PageSize: 10})
+	_, err = ts.SearchTasks(ctx, models.SearchTasksQuery{Query: secretSearch, PageSize: 10})
+	require.NoError(t, err)
 	ts.GetStats(ctx)
 	newTitle := secretTitle + "-updated"
 	_, err = ts.UpdateTaskStatus(ctx, task.ID, models.TaskStatusCompleted)
