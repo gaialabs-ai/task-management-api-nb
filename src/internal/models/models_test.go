@@ -77,15 +77,6 @@ func TestJSONShape(t *testing.T) {
 	assert.JSONEq(t, `{"error":{"code":"C","message":"m"}}`, string(b))
 }
 
-type tagHolder struct {
-	S string `validate:"notblank"`
-	P string `validate:"pagetoken"`
-	T string `validate:"tagslist"`
-	D struct {
-		V interface{} `validate:"-"`
-	}
-}
-
 func TestCustomValidators(t *testing.T) {
 	v := validator.New()
 	require.NoError(t, RegisterValidators(v))
