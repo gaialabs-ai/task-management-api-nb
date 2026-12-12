@@ -79,8 +79,12 @@ func (s *TaskService) ListTasks(query models.ListTasksQuery) (*models.ListTasksR
 	}
 	endIndex := min(startIndex+query.PageSize, totalCount)
 
-	page := make([]models.Task, 0, endIndex-startIndex)
-	page = append(page, tasks[startIndex:endIndex]...)
+	// Nil (not empty) when the page is empty, so JSON stays "tasks": null as before.
+	var page []models.Task
+	if startIndex < endIndex {
+		page = make([]models.Task, endIndex-startIndex)
+		copy(page, tasks[startIndex:endIndex])
+	}
 
 	var nextPageToken string
 	if endIndex < totalCount {

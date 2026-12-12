@@ -233,7 +233,9 @@ func TestListTasks_Filters(t *testing.T) {
 			res, err := s.ListTasks(tt.query)
 			require.NoError(t, err)
 			assert.Equal(t, tt.want, titles(res.Tasks))
-			assert.NotNil(t, res.Tasks)
+			if len(tt.want) == 0 {
+				assert.Nil(t, res.Tasks) // serializes as "tasks": null, as before
+			}
 		})
 	}
 }

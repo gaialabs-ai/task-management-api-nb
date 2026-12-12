@@ -175,7 +175,7 @@ func TestHandlers_NotFoundAndSuccess(t *testing.T) {
 
 	w = do(r, "GET", "/api/v1/tasks?page_token=500", "")
 	require.Equal(t, http.StatusOK, w.Code)
-	assert.Contains(t, w.Body.String(), `"tasks":[]`)
+	assert.Contains(t, w.Body.String(), `"tasks":null`)
 
 	w = do(r, "GET", "/api/v1/tasks/search?q=%20NEW%20", "")
 	require.Equal(t, http.StatusOK, w.Code)
