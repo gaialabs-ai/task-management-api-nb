@@ -27,3 +27,6 @@ __pycache__/
 .idea/
 .vscode/
 .DS_Store
+
+# pip cache from functional testing
+pip/
