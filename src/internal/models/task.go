@@ -167,16 +167,16 @@ func (q ListTasksQuery) Validate() (*TaskFilters, error) {
 	f.Tags = splitList(q.Tags)
 
 	var err error
-	if f.DueAfter, err = parseFilterTime("due_after", q.DueAfter); err != nil {
+	if f.DueAfter, err = parseFilterTime("due_after", q.DueAfter, false); err != nil {
 		return nil, err
 	}
-	if f.DueBefore, err = parseFilterTime("due_before", q.DueBefore); err != nil {
+	if f.DueBefore, err = parseFilterTime("due_before", q.DueBefore, true); err != nil {
 		return nil, err
 	}
-	if f.CreatedAfter, err = parseFilterTime("created_after", q.CreatedAfter); err != nil {
+	if f.CreatedAfter, err = parseFilterTime("created_after", q.CreatedAfter, false); err != nil {
 		return nil, err
 	}
-	if f.CreatedBefore, err = parseFilterTime("created_before", q.CreatedBefore); err != nil {
+	if f.CreatedBefore, err = parseFilterTime("created_before", q.CreatedBefore, true); err != nil {
 		return nil, err
 	}
 	if f.DueAfter != nil && f.DueBefore != nil && f.DueAfter.After(*f.DueBefore) {
@@ -199,15 +199,21 @@ func splitList(s string) []string {
 	return out
 }
 
-// parseFilterTime parses an RFC 3339 timestamp or a YYYY-MM-DD date.
-func parseFilterTime(name, v string) (*time.Time, error) {
+// parseFilterTime parses an RFC 3339 timestamp or a YYYY-MM-DD date. When
+// endOfDay is true a date-only value resolves to the last instant of that day,
+// so an inclusive upper bound covers the whole named day.
+func parseFilterTime(name, v string, endOfDay bool) (*time.Time, error) {
 	if v == "" {
 		return nil, nil
 	}
-	for _, layout := range []string{time.RFC3339Nano, "2006-01-02"} {
-		if t, err := time.Parse(layout, v); err == nil {
-			return &t, nil
+	if t, err := time.Parse(time.RFC3339Nano, v); err == nil {
+		return &t, nil
+	}
+	if t, err := time.Parse("2006-01-02", v); err == nil {
+		if endOfDay {
+			t = t.Add(24*time.Hour - time.Nanosecond)
 		}
+		return &t, nil
 	}
 	return nil, validationErrorf("invalid %s: %q (expected RFC 3339 or YYYY-MM-DD)", name, v)
 }

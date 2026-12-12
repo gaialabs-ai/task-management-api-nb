@@ -41,3 +41,14 @@ func TestTaskFiltersMatches(t *testing.T) {
 	assert.True(t, f.Matches(&Task{DueDate: &now}))
 	assert.False(t, f.Matches(&Task{}), "tasks without due date never match a due range")
 }
+
+func TestDateOnlyBeforeFiltersAreInclusiveOfNamedDay(t *testing.T) {
+	f, err := ListTasksQuery{DueBefore: "2024-01-05", CreatedBefore: "2024-01-05"}.Validate()
+	require.NoError(t, err)
+
+	sameDay := time.Date(2024, 1, 5, 15, 0, 0, 0, time.UTC)
+	nextDay := time.Date(2024, 1, 6, 0, 0, 1, 0, time.UTC)
+	assert.True(t, f.Matches(&Task{DueDate: &sameDay, CreatedAt: sameDay}))
+	assert.False(t, f.Matches(&Task{DueDate: &nextDay, CreatedAt: sameDay}))
+	assert.False(t, f.Matches(&Task{DueDate: &sameDay, CreatedAt: nextDay}))
+}
