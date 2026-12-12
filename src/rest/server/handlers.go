@@ -198,23 +198,16 @@ func (h *Handler) updateTask(c *gin.Context) {
 
 	task, err := h.taskService.UpdateTask(id, req)
 	if err != nil {
-		status := http.StatusInternalServerError
-		code := "INTERNAL_ERROR"
-
-		if err.Error() == fmt.Sprintf("task with ID %s not found", id) {
-			status = http.StatusNotFound
-			code = "NOT_FOUND"
-		} else if strings.Contains(err.Error(), "invalid") {
+		switch {
+		case err.Error() == fmt.Sprintf("task with ID %s not found", id):
+			notFound(c, err)
+		case strings.Contains(err.Error(), "invalid"):
 			respondValidationError(c, models.FieldError{Field: "body", Message: err.Error()})
-			return
+		default:
+			c.JSON(http.StatusInternalServerError, models.ErrorResponse{
+				Error: models.ErrorDetail{Code: "INTERNAL_ERROR", Message: err.Error()},
+			})
 		}
-
-		c.JSON(status, models.ErrorResponse{
-			Error: models.ErrorDetail{
-				Code:    code,
-				Message: err.Error(),
-			},
-		})
 		return
 	}
 
@@ -240,19 +233,12 @@ func (h *Handler) updateTaskStatus(c *gin.Context) {
 
 	task, err := h.taskService.UpdateTaskStatus(id, req.Status)
 	if err != nil {
-		status := http.StatusInternalServerError
-		code := "INTERNAL_ERROR"
-
 		if err.Error() == fmt.Sprintf("task with ID %s not found", id) {
-			status = http.StatusNotFound
-			code = "NOT_FOUND"
+			notFound(c, err)
+			return
 		}
-
-		c.JSON(status, models.ErrorResponse{
-			Error: models.ErrorDetail{
-				Code:    code,
-				Message: err.Error(),
-			},
+		c.JSON(http.StatusInternalServerError, models.ErrorResponse{
+			Error: models.ErrorDetail{Code: "INTERNAL_ERROR", Message: err.Error()},
 		})
 		return
 	}

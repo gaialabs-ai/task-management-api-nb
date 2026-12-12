@@ -171,3 +171,7 @@ Common error codes:
 - `VALIDATION_ERROR` - Invalid input data
 - `NOT_FOUND` - Resource not found
 - `INTERNAL_ERROR` - Server error
+
+`VALIDATION_ERROR` responses (HTTP 400) include a `details` list with one
+`{field, message}` entry per invalid field, e.g. `{"field": "title", "message": "title must not be blank"}`.
+Path IDs that are not valid UUIDs also return 400; unknown IDs return 404.

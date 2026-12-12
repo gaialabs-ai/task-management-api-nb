@@ -64,14 +64,21 @@ func (v ValidationErrors) orNil() error {
 	return v
 }
 
-func validateTitle(errs *ValidationErrors, title string) {
-	n := utf8.RuneCountInString(title)
+// validateText checks that value is not blank and that its rune count is
+// within [min, max]. The min bound is only reachable when min > 1, since the
+// blank check already covers the empty string.
+func validateText(errs *ValidationErrors, field, label, value string, min, max int) {
+	n := utf8.RuneCountInString(value)
 	switch {
-	case strings.TrimSpace(title) == "":
-		errs.add("title", "title must not be blank")
-	case n < TitleMinLength || n > TitleMaxLength:
-		errs.add("title", "title must be between %d and %d characters", TitleMinLength, TitleMaxLength)
+	case strings.TrimSpace(value) == "":
+		errs.add(field, "%s must not be blank", label)
+	case n < min || n > max:
+		errs.add(field, "%s must be between %d and %d characters", label, min, max)
 	}
+}
+
+func validateTitle(errs *ValidationErrors, title string) {
+	validateText(errs, "title", "title", title, TitleMinLength, TitleMaxLength)
 }
 
 func validateDescription(errs *ValidationErrors, desc string) {
@@ -85,14 +92,7 @@ func validateTags(errs *ValidationErrors, tags []string) {
 		errs.add("tags", "at most %d tags are allowed", MaxTags)
 	}
 	for i, tag := range tags {
-		field := fmt.Sprintf("tags[%d]", i)
-		n := utf8.RuneCountInString(tag)
-		switch {
-		case strings.TrimSpace(tag) == "":
-			errs.add(field, "tag must not be blank")
-		case n < TagMinLength || n > TagMaxLength:
-			errs.add(field, "tag must be between %d and %d characters", TagMinLength, TagMaxLength)
-		}
+		validateText(errs, fmt.Sprintf("tags[%d]", i), "tag", tag, TagMinLength, TagMaxLength)
 	}
 }
 
@@ -189,16 +189,8 @@ func (q SearchTasksQuery) Validate() error {
 // Validate checks the comment request.
 func (r CreateCommentRequest) Validate() error {
 	var errs ValidationErrors
-	if a := utf8.RuneCountInString(r.Author); strings.TrimSpace(r.Author) == "" {
-		errs.add("author", "author must not be blank")
-	} else if a < CommentAuthorMinLength || a > CommentAuthorMaxLength {
-		errs.add("author", "author must be between %d and %d characters", CommentAuthorMinLength, CommentAuthorMaxLength)
-	}
-	if b := utf8.RuneCountInString(r.Body); strings.TrimSpace(r.Body) == "" {
-		errs.add("body", "body must not be blank")
-	} else if b < CommentBodyMinLength || b > CommentBodyMaxLength {
-		errs.add("body", "body must be between %d and %d characters", CommentBodyMinLength, CommentBodyMaxLength)
-	}
+	validateText(&errs, "author", "author", r.Author, CommentAuthorMinLength, CommentAuthorMaxLength)
+	validateText(&errs, "body", "body", r.Body, CommentBodyMinLength, CommentBodyMaxLength)
 	return errs.orNil()
 }
 
