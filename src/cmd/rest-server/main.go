@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"log/slog"
+	"net"
 	"net/http"
 	"os"
 	"os/signal"
@@ -36,42 +37,61 @@ func main() {
 	// Create Gin router with middleware and routes
 	router := server.NewRouter(taskService, logger)
 
-	// Create HTTP server
-	srv := &http.Server{
-		Addr:    ":" + port,
-		Handler: router,
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+
+	ln, err := net.Listen("tcp", ":"+port)
+	if err != nil {
+		stop()
+		logger.Error("Failed to start server", slog.String("error", err.Error()))
+		os.Exit(1)
 	}
 
-	// Start server in a goroutine
+	if err := run(ctx, logger, ln, router, 5*time.Second); err != nil {
+		stop()
+		os.Exit(1)
+	}
+	stop()
+}
+
+// run serves handler on ln until ctx is cancelled, then shuts down gracefully.
+func run(ctx context.Context, logger *slog.Logger, ln net.Listener, handler http.Handler, shutdownTimeout time.Duration) error {
+	srv := &http.Server{Addr: ln.Addr().String(), Handler: handler}
+	_, port, _ := net.SplitHostPort(ln.Addr().String())
+
+	errCh := make(chan error, 1)
 	go func() {
 		logger.Info("REST API server starting",
 			slog.String("addr", srv.Addr),
 			slog.String("health_url", "http://localhost:"+port+"/health"),
 			slog.String("api_url", "http://localhost:"+port+"/api/v1/tasks"),
 		)
-
-		if err := srv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
-			logger.Error("Failed to start server", slog.String("error", err.Error()))
-			os.Exit(1)
+		if err := srv.Serve(ln); err != nil && err != http.ErrServerClosed {
+			errCh <- err
 		}
+		close(errCh)
 	}()
 
-	// Wait for interrupt signal to gracefully shutdown the server
-	quit := make(chan os.Signal, 1)
-	signal.Notify(quit, syscall.SIGINT, syscall.SIGTERM)
-	<-quit
+	select {
+	case err := <-errCh:
+		if err != nil {
+			logger.Error("Failed to start server", slog.String("error", err.Error()))
+			return err
+		}
+		return nil
+	case <-ctx.Done():
+	}
 
 	logger.Info("Shutting down server")
 
 	// Graceful shutdown with timeout
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	sctx, cancel := context.WithTimeout(context.Background(), shutdownTimeout)
 	defer cancel()
 
-	if err := srv.Shutdown(ctx); err != nil {
+	if err := srv.Shutdown(sctx); err != nil {
 		logger.Error("Server forced to shutdown", slog.String("error", err.Error()))
-		cancel()
-		os.Exit(1)
+		return err
 	}
 
 	logger.Info("Server shutdown complete")
+	return nil
 }
