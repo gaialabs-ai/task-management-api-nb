@@ -27,20 +27,7 @@ func main() {
 		gin.SetMode(gin.DebugMode)
 	}
 
-	// Create Gin router
-	router := gin.New()
-	
-	// Add middleware
-	router.Use(gin.Logger())
-	router.Use(gin.Recovery())
-	router.Use(corsMiddleware())
-
-	// Initialize services
-	taskService := services.NewTaskService()
-
-	// Initialize handlers
-	handler := server.NewHandler(taskService)
-	handler.RegisterRoutes(router)
+	router := server.NewRouter(services.NewTaskService())
 
 	// Create HTTP server
 	srv := &http.Server{
@@ -75,20 +62,4 @@ func main() {
 	}
 
 	log.Println("Server shutdown complete")
-}
-
-// corsMiddleware adds CORS headers to responses
-func corsMiddleware() gin.HandlerFunc {
-	return func(c *gin.Context) {
-		c.Writer.Header().Set("Access-Control-Allow-Origin", "*")
-		c.Writer.Header().Set("Access-Control-Allow-Methods", "GET, POST, PUT, PATCH, DELETE, OPTIONS")
-		c.Writer.Header().Set("Access-Control-Allow-Headers", "Origin, Content-Type, Accept, Authorization")
-		
-		if c.Request.Method == "OPTIONS" {
-			c.AbortWithStatus(204)
-			return
-		}
-		
-		c.Next()
-	}
 }
