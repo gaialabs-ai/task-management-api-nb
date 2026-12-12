@@ -1,0 +1,20 @@
+# Go build output
+src/server
+src/rest-server
+*.exe
+*.test
+*.out
+coverage.out
+
+# Test tooling artifacts
+.venv/
+venv/
+__pycache__/
+.pytest_cache/
+*.pyc
+*.pyo
+
+# Editor / OS
+.idea/
+.vscode/
+.DS_Store
