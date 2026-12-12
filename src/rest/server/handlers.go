@@ -65,6 +65,33 @@ func respondInvalidInput(c *gin.Context, err error) {
 	respondValidationError(c, toFieldErrors(err))
 }
 
+// validatable is implemented by request models with a Validate method.
+type validatable interface{ Validate() error }
+
+// respondBindError reports a binding failure. When the failure is a struct-tag
+// validation error (the body decoded fine), Validate() errors are merged in so
+// clients see every problem at once.
+func respondBindError(c *gin.Context, err error, req validatable) {
+	errs := toFieldErrors(err)
+	var ve validator.ValidationErrors
+	if errors.As(err, &ve) {
+		seen := map[string]bool{}
+		for _, fe := range errs {
+			seen[fe.Field] = true
+		}
+		var extra models.ValidationErrors
+		if verr := req.Validate(); verr != nil {
+			extra = toFieldErrors(verr)
+		}
+		for _, fe := range extra {
+			if !seen[fe.Field] {
+				errs = append(errs, fe)
+			}
+		}
+	}
+	respondValidationError(c, errs)
+}
+
 // toFieldErrors translates binding/validation/JSON errors into field-level errors
 // without leaking raw error text.
 func toFieldErrors(err error) models.ValidationErrors {
@@ -189,10 +216,10 @@ func (h *Handler) healthCheck(c *gin.Context) {
 		"service":   "task-api-go",
 		"version":   "1.1.0",
 		"process": gin.H{
-			"owner":    processOwner,
-			"hostname": hostname,
-			"pid":      pid,
-			"uptime":   uptime,
+			"owner":      processOwner,
+			"hostname":   hostname,
+			"pid":        pid,
+			"uptime":     uptime,
 			"go_version": runtime.Version(),
 		},
 	})
@@ -212,7 +239,7 @@ func notFound(c *gin.Context, err error) {
 func (h *Handler) listTasks(c *gin.Context) {
 	var query models.ListTasksQuery
 	if err := c.ShouldBindQuery(&query); err != nil {
-		respondInvalidInput(c, err)
+		respondBindError(c, err, query)
 		return
 	}
 	if err := query.Validate(); err != nil {
@@ -238,7 +265,7 @@ func (h *Handler) listTasks(c *gin.Context) {
 func (h *Handler) searchTasks(c *gin.Context) {
 	var query models.SearchTasksQuery
 	if err := c.ShouldBindQuery(&query); err != nil {
-		respondInvalidInput(c, err)
+		respondBindError(c, err, query)
 		return
 	}
 	if err := query.Validate(); err != nil {
@@ -276,7 +303,7 @@ func (h *Handler) getTask(c *gin.Context) {
 func (h *Handler) createTask(c *gin.Context) {
 	var req models.CreateTaskRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
-		respondInvalidInput(c, err)
+		respondBindError(c, err, req)
 		return
 	}
 	if err := req.Validate(); err != nil {
@@ -303,7 +330,7 @@ func (h *Handler) updateTask(c *gin.Context) {
 
 	var req models.UpdateTaskRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
-		respondInvalidInput(c, err)
+		respondBindError(c, err, req)
 		return
 	}
 	if err := req.Validate(); err != nil {
@@ -342,7 +369,7 @@ func (h *Handler) updateTaskStatus(c *gin.Context) {
 
 	var req models.UpdateTaskStatusRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
-		respondInvalidInput(c, err)
+		respondBindError(c, err, req)
 		return
 	}
 	if err := req.Validate(); err != nil {
@@ -408,7 +435,7 @@ func (h *Handler) addComment(c *gin.Context) {
 
 	var req models.CreateCommentRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
-		respondInvalidInput(c, err)
+		respondBindError(c, err, req)
 		return
 	}
 	if err := req.Validate(); err != nil {
