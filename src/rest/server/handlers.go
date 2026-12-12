@@ -19,14 +19,16 @@ import (
 type Handler struct {
 	taskService    *services.TaskService
 	commentService *services.CommentService
+	auditService   *services.AuditService
 	startedAt      time.Time
 }
 
 // NewHandler creates a new handler instance
-func NewHandler(taskService *services.TaskService) *Handler {
+func NewHandler(taskService *services.TaskService, auditService *services.AuditService) *Handler {
 	return &Handler{
 		taskService:    taskService,
 		commentService: services.NewCommentService(taskService),
+		auditService:   auditService,
 		startedAt:      time.Now(),
 	}
 }
@@ -49,6 +51,8 @@ func (h *Handler) RegisterRoutes(router *gin.Engine) {
 			tasks.PUT("/:id", h.updateTask)
 			tasks.PATCH("/:id/status", h.updateTaskStatus)
 			tasks.DELETE("/:id", h.deleteTask)
+
+			tasks.GET("/:id/audit", h.listAudit)
 
 			tasks.GET("/:id/comments", h.listComments)
 			tasks.POST("/:id/comments", h.addComment)
@@ -394,4 +398,47 @@ func (h *Handler) deleteComment(c *gin.Context) {
 	}
 
 	c.Status(http.StatusNoContent)
+}
+
+// listAudit handles GET /tasks/:id/audit. Entries outlive deleted tasks, so
+// the endpoint answers 404 only when the task is unknown and has no history.
+func (h *Handler) listAudit(c *gin.Context) {
+	taskID := c.Param("id")
+
+	var query models.ListAuditQuery
+	if err := c.ShouldBindQuery(&query); err != nil {
+		c.JSON(http.StatusBadRequest, models.ErrorResponse{
+			Error: models.ErrorDetail{
+				Code:    "VALIDATION_ERROR",
+				Message: err.Error(),
+			},
+		})
+		return
+	}
+
+	if _, err := h.taskService.GetTask(c.Request.Context(), taskID); err != nil && !h.auditService.Has(taskID) {
+		c.JSON(http.StatusNotFound, models.ErrorResponse{
+			Error: models.ErrorDetail{
+				Code:    "NOT_FOUND",
+				Message: err.Error(),
+			},
+		})
+		return
+	}
+
+	response, err := h.auditService.List(c.Request.Context(), taskID, query)
+	if err != nil {
+		if abortValidation(c, err) {
+			return
+		}
+		c.JSON(http.StatusInternalServerError, models.ErrorResponse{
+			Error: models.ErrorDetail{
+				Code:    "INTERNAL_ERROR",
+				Message: err.Error(),
+			},
+		})
+		return
+	}
+
+	c.JSON(http.StatusOK, response)
 }

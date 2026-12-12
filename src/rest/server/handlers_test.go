@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"strconv"
@@ -22,7 +23,7 @@ func newTestRouter(t *testing.T) *gin.Engine {
 	t.Helper()
 	gin.SetMode(gin.TestMode)
 	logger := logging.New("error", "json", io.Discard)
-	return NewRouter(logger, services.NewTaskService())
+	return newRouterWithAudit(logger)
 }
 
 func do(t *testing.T, r http.Handler, method, path string, body interface{}) *httptest.ResponseRecorder {
@@ -605,7 +606,7 @@ func TestRequestIDHeader(t *testing.T) {
 func TestRequestLoggingIncludesRequestID(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	var buf bytes.Buffer
-	r := NewRouter(logging.New("debug", "json", &buf), services.NewTaskService())
+	r := newRouterWithAudit(logging.New("debug", "json", &buf))
 
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/tasks", strings.NewReader(`{"title":"top secret title"}`))
 	req.Header.Set("Content-Type", "application/json")
@@ -624,4 +625,10 @@ func TestRequestLoggingIncludesRequestID(t *testing.T) {
 	if strings.Contains(out, "top secret title") {
 		t.Errorf("request bodies must not be logged:\n%s", out)
 	}
+}
+
+// newRouterWithAudit wires a router with fresh task and audit services.
+func newRouterWithAudit(logger *slog.Logger) *gin.Engine {
+	audit := services.NewAuditService()
+	return NewRouter(logger, services.NewTaskService(audit), audit)
 }
