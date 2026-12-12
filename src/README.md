@@ -248,8 +248,7 @@ Comment `author` and `body` are trimmed of surrounding whitespace before validat
 ### Behavior changes relative to earlier versions
 
 These requests used to be accepted (or crashed/ignored silently) and now return `400`:
-blank/whitespace titles, over-long descriptions, too many or blank tags, invalid `status` on
-create-like bodies, unknown fields, an unparseable or negative `page_token` (previously ignored or
+blank/whitespace titles, over-long descriptions, too many or blank tags, unknown fields, an unparseable or negative `page_token` (previously ignored or
 could panic), unknown `status`/`sort_order` list filters (previously ignored), whitespace-only
 comment text, and malformed IDs (previously `404`).
 A failed update no longer applies partial changes.
