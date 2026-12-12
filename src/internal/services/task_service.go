@@ -78,7 +78,7 @@ func (s *TaskService) ListTasks(query models.ListTasksQuery) (*models.ListTasksR
 
 	startIndex := 0
 	if query.PageToken != "" {
-		if idx, err := strconv.Atoi(query.PageToken); err == nil {
+		if idx, err := strconv.Atoi(query.PageToken); err == nil && idx > 0 {
 			startIndex = idx
 		}
 	}
