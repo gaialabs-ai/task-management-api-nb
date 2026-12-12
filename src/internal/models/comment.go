@@ -1,6 +1,7 @@
 package models
 
 import (
+	"strings"
 	"time"
 )
 
@@ -16,8 +17,14 @@ type Comment struct {
 
 // CreateCommentRequest represents a request to add a comment to a task
 type CreateCommentRequest struct {
-	Author string `json:"author" binding:"required,min=1,max=100"`
-	Body   string `json:"body" binding:"required,min=1,max=5000"`
+	Author string `json:"author" binding:"required,notblank,min=1,max=100"`
+	Body   string `json:"body" binding:"required,notblank,min=1,max=5000"`
+}
+
+// Normalize trims surrounding whitespace from author and body.
+func (r *CreateCommentRequest) Normalize() {
+	r.Author = strings.TrimSpace(r.Author)
+	r.Body = strings.TrimSpace(r.Body)
 }
 
 // ListCommentsResponse represents the response for listing comments on a task
