@@ -78,23 +78,25 @@ func writeTasksCSV(tasks []models.Task) ([]byte, error) {
 
 // exportTasks handles GET /tasks/export[?status=...]
 func (h *Handler) exportTasks(c *gin.Context) {
+	fail := func(err error) {
+		logging.FromContext(c.Request.Context()).Error("task export failed", "error", err)
+		c.JSON(http.StatusInternalServerError, models.ErrorResponse{
+			Error: models.ErrorDetail{Code: "INTERNAL_ERROR", Message: "export failed"},
+		})
+	}
+
 	tasks, err := h.taskService.ListAllForExport(c.Request.Context(), models.TaskStatus(c.Query("status")))
 	if err != nil {
 		if abortValidation(c, err) {
 			return
 		}
-		c.JSON(http.StatusInternalServerError, models.ErrorResponse{
-			Error: models.ErrorDetail{Code: "INTERNAL_ERROR", Message: "export failed"},
-		})
+		fail(err)
 		return
 	}
 
 	data, err := writeTasksCSV(tasks)
 	if err != nil {
-		logging.FromContext(c.Request.Context()).Error("task export failed", "error", err)
-		c.JSON(http.StatusInternalServerError, models.ErrorResponse{
-			Error: models.ErrorDetail{Code: "INTERNAL_ERROR", Message: "export failed"},
-		})
+		fail(err)
 		return
 	}
 
