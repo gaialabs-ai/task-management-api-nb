@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"log"
+	"log/slog"
 	"net/http"
 	"os"
 	"os/signal"
@@ -31,8 +32,9 @@ func main() {
 	router := gin.New()
 	
 	// Add middleware
-	router.Use(gin.Logger())
-	router.Use(gin.Recovery())
+	logger := slog.New(slog.NewJSONHandler(os.Stdout, nil))
+	router.Use(server.RequestLogger(logger))
+	router.Use(server.Recovery(logger))
 	router.Use(corsMiddleware())
 
 	// Initialize services
