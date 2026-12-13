@@ -42,6 +42,7 @@ func RequestLogger(logger *slog.Logger) gin.HandlerFunc {
 func Recovery(logger *slog.Logger) gin.HandlerFunc {
 	return gin.CustomRecoveryWithWriter(nil, func(c *gin.Context, recovered any) {
 		logger.Error("panic recovered",
+			slog.String("request_id", c.GetHeader("X-Request-ID")),
 			slog.String("method", c.Request.Method),
 			slog.String("path", c.Request.URL.Path),
 			slog.Any("panic", recovered),
