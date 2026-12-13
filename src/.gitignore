@@ -1,0 +1,19 @@
+# Build output
+/server
+/bin/
+*.exe
+*.test
+*.out
+coverage.out
+
+# Python/pytest functional-testing artifacts
+.venv/
+venv/
+__pycache__/
+.pytest_cache/
+*.pyc
+*.pyo
+
+# IDE
+.idea/
+.vscode/
