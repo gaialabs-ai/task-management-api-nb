@@ -40,7 +40,7 @@ const (
 // Task represents a task in the system
 type Task struct {
 	ID          string       `json:"id"`
-	Title       string       `json:"title" binding:"required,min=1,max=200"`
+	Title       string       `json:"title"`
 	Description string       `json:"description"`
 	Status      TaskStatus   `json:"status"`
 	Priority    TaskPriority `json:"priority"`
@@ -56,32 +56,32 @@ type Task struct {
 // CreateTaskRequest represents a request to create a new task
 type CreateTaskRequest struct {
 	Title       string       `json:"title" binding:"required,min=1,max=200"`
-	Description string       `json:"description"`
-	Priority    TaskPriority `json:"priority"`
-	Tags        []string     `json:"tags"`
-	AssignedTo  *string      `json:"assigned_to,omitempty"`
+	Description string       `json:"description" binding:"max=5000"`
+	Priority    TaskPriority `json:"priority" binding:"omitempty,oneof=low medium high critical"`
+	Tags        []string     `json:"tags" binding:"max=20,dive,min=1,max=50"`
+	AssignedTo  *string      `json:"assigned_to,omitempty" binding:"omitempty,min=1,max=100"`
 	DueDate     *time.Time   `json:"due_date,omitempty"`
 }
 
 // UpdateTaskRequest represents a request to update an existing task
 type UpdateTaskRequest struct {
 	Title       *string       `json:"title,omitempty" binding:"omitempty,min=1,max=200"`
-	Description *string       `json:"description,omitempty"`
-	Status      *TaskStatus   `json:"status,omitempty"`
-	Priority    *TaskPriority `json:"priority,omitempty"`
-	Tags        []string      `json:"tags,omitempty"`
-	AssignedTo  *string       `json:"assigned_to,omitempty"`
+	Description *string       `json:"description,omitempty" binding:"omitempty,max=5000"`
+	Status      *TaskStatus   `json:"status,omitempty" binding:"omitempty,oneof=pending in_progress completed cancelled on_hold"`
+	Priority    *TaskPriority `json:"priority,omitempty" binding:"omitempty,oneof=low medium high critical"`
+	Tags        []string      `json:"tags,omitempty" binding:"omitempty,max=20,dive,min=1,max=50"`
+	AssignedTo  *string       `json:"assigned_to,omitempty" binding:"omitempty,min=1,max=100"`
 	DueDate     *time.Time    `json:"due_date,omitempty"`
 }
 
 // UpdateTaskStatusRequest represents a request to update task status
 type UpdateTaskStatusRequest struct {
-	Status TaskStatus `json:"status" binding:"required"`
+	Status TaskStatus `json:"status" binding:"required,oneof=pending in_progress completed cancelled on_hold"`
 }
 
 // SearchTasksQuery represents query parameters for searching tasks
 type SearchTasksQuery struct {
-	Query    string `form:"q" binding:"required,min=1"`
+	Query    string `form:"q" binding:"required,min=1,max=200"`
 	PageSize int    `form:"page_size,default=20" binding:"min=1,max=100"`
 }
 
@@ -96,10 +96,10 @@ type SearchTasksResponse struct {
 type ListTasksQuery struct {
 	PageSize   int        `form:"page_size,default=20" binding:"min=1,max=100"`
 	PageToken  string     `form:"page_token"`
-	Status     TaskStatus `form:"status"`
-	AssignedTo string     `form:"assigned_to"`
-	Tags       string     `form:"tags"`
-	SortOrder  SortOrder  `form:"sort_order"`
+	Status     TaskStatus `form:"status" binding:"omitempty,oneof=pending in_progress completed cancelled on_hold"`
+	AssignedTo string     `form:"assigned_to" binding:"max=100"`
+	Tags       string     `form:"tags" binding:"max=1000"`
+	SortOrder  SortOrder  `form:"sort_order" binding:"omitempty,oneof=created_at_asc created_at_desc due_date_asc due_date_desc priority_asc priority_desc"`
 }
 
 // ListTasksResponse represents the response for listing tasks
@@ -114,6 +114,25 @@ type TaskStats struct {
 	Total      int                  `json:"total"`
 	ByStatus   map[TaskStatus]int   `json:"by_status"`
 	ByPriority map[TaskPriority]int `json:"by_priority"`
+}
+
+// TaskIDParam holds the :id path parameter of task routes
+type TaskIDParam struct {
+	ID string `uri:"id" binding:"required,uuid"`
+}
+
+// CommentParams holds the :id and :commentId path parameters of comment routes
+type CommentParams struct {
+	ID        string `uri:"id" binding:"required,uuid"`
+	CommentID string `uri:"commentId" binding:"required,uuid"`
+}
+
+// FieldError describes a single validation failure for one field
+type FieldError struct {
+	Field   string `json:"field"`
+	Rule    string `json:"rule"`
+	Param   string `json:"param,omitempty"`
+	Message string `json:"message"`
 }
 
 // ErrorResponse represents an error response
