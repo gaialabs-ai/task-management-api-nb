@@ -3,9 +3,6 @@ package server
 import (
 	"fmt"
 	"net/http"
-	"os"
-	"os/user"
-	"runtime"
 	"strings"
 	"time"
 
@@ -60,26 +57,12 @@ func (h *Handler) RegisterRoutes(router *gin.Engine) {
 func (h *Handler) healthCheck(c *gin.Context) {
 	uptime := time.Since(h.startedAt).Round(time.Second).String()
 
-	processOwner := "unknown"
-	if u, err := user.Current(); err == nil {
-		processOwner = u.Username
-	}
-
-	hostname, _ := os.Hostname()
-	pid := os.Getpid()
-
 	c.JSON(http.StatusOK, gin.H{
 		"status":    "healthy",
 		"timestamp": time.Now().Format(time.RFC3339),
 		"service":   "task-api-go",
 		"version":   "1.1.0",
-		"process": gin.H{
-			"owner":    processOwner,
-			"hostname": hostname,
-			"pid":      pid,
-			"uptime":   uptime,
-			"go_version": runtime.Version(),
-		},
+		"uptime":    uptime,
 	})
 }
 
@@ -103,6 +86,7 @@ func (h *Handler) listTasks(c *gin.Context) {
 
 	response, err := h.taskService.ListTasks(query)
 	if err != nil {
+		_ = c.Error(err)
 		c.JSON(http.StatusInternalServerError, models.ErrorResponse{
 			Error: models.ErrorDetail{
 				Code:    "INTERNAL_ERROR",
@@ -216,6 +200,9 @@ func (h *Handler) updateTask(c *gin.Context) {
 			status = http.StatusBadRequest
 			code = "VALIDATION_ERROR"
 		}
+		if status == http.StatusInternalServerError {
+			_ = c.Error(err)
+		}
 
 		c.JSON(status, models.ErrorResponse{
 			Error: models.ErrorDetail{
@@ -262,6 +249,9 @@ func (h *Handler) updateTaskStatus(c *gin.Context) {
 		if err.Error() == fmt.Sprintf("task with ID %s not found", id) {
 			status = http.StatusNotFound
 			code = "NOT_FOUND"
+		}
+		if status == http.StatusInternalServerError {
+			_ = c.Error(err)
 		}
 
 		c.JSON(status, models.ErrorResponse{
