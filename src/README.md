@@ -168,7 +168,7 @@ curl -X DELETE http://localhost:8080/api/v1/tasks/{id}
 }
 ```
 
-`details` is present only for validation errors. Unknown routes return `404 NOT_FOUND` and unsupported methods `405 METHOD_NOT_ALLOWED` in the same envelope. Unexpected errors return `500 INTERNAL_ERROR` with a generic message; internals are never echoed.
+`details` is present only for validation errors. Unknown routes and unsupported methods return `404 NOT_FOUND` in the same envelope. Unexpected errors return `500 INTERNAL_ERROR` with a generic message; internals are never echoed.
 
 Common error codes:
 - `VALIDATION_ERROR` - Invalid input data
@@ -189,7 +189,7 @@ These inputs were accepted (or answered differently) before and are now rejected
 - Create/PUT: `tags` limited to 20 items, each non-blank, at most 50 characters and without commas; `assigned_to` at most 100 characters; PUT `status`/`priority` enum errors are now reported with field details at bind time.
 - Malformed JSON and decoding errors return a fixed message (`malformed JSON request body`) rather than the decoder's text.
 - Error messages for binding failures are now `validation failed` with the specifics in `details`.
-- Unknown routes/methods return the JSON error envelope instead of Gin's plain-text 404 (and 405 instead of 404 for wrong methods).
+- Unknown routes/methods return the JSON error envelope instead of Gin's plain-text 404.
 
 ## Testing
 

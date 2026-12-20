@@ -182,7 +182,7 @@ def test_no_route_envelope():
 
 
 def test_no_method_envelope():
-    e = err(requests.request("PATCH", f"{B}/health", timeout=5), 405, "METHOD_NOT_ALLOWED")
+    e = err(requests.request("PATCH", f"{B}/health", timeout=5), 404, "NOT_FOUND")
 
 
 def test_cors_headers():

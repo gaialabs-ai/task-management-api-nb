@@ -31,9 +31,7 @@ func NewHandler(taskService *services.TaskService) *Handler {
 
 // RegisterRoutes registers all API routes
 func (h *Handler) RegisterRoutes(router *gin.Engine) {
-	router.HandleMethodNotAllowed = true
 	router.NoRoute(NoRoute)
-	router.NoMethod(NoMethod)
 
 	// Health check
 	router.GET("/health", h.healthCheck)

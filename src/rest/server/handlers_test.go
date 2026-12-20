@@ -449,8 +449,8 @@ func TestNoRouteAndNoMethodUseEnvelope(t *testing.T) {
 	assert.Equal(t, "NOT_FOUND", errCode(t, w))
 
 	w = do(t, router, http.MethodPost, "/health", nil)
-	assert.Equal(t, 405, w.Code)
-	assert.Equal(t, "METHOD_NOT_ALLOWED", errCode(t, w))
+	assert.Equal(t, 404, w.Code)
+	assert.Equal(t, "NOT_FOUND", errCode(t, w))
 }
 
 func TestRespondErrorMapping(t *testing.T) {

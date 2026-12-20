@@ -52,8 +52,3 @@ func writeError(c *gin.Context, status int, code, message string, details interf
 func NoRoute(c *gin.Context) {
 	writeError(c, http.StatusNotFound, codeNotFound, "route not found", nil)
 }
-
-// NoMethod answers known paths with an unsupported method.
-func NoMethod(c *gin.Context) {
-	writeError(c, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", "method not allowed", nil)
-}
