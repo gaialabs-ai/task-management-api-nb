@@ -12,6 +12,12 @@ import (
 	"github.com/google/uuid"
 )
 
+// Page size bounds applied to list and search queries.
+const (
+	DefaultPageSize = 20
+	MaxPageSize     = 100
+)
+
 // TaskService provides task management operations
 type TaskService struct {
 	mu    sync.RWMutex
@@ -93,10 +99,10 @@ func (s *TaskService) ListTasks(query models.ListTasksQuery) (*models.ListTasksR
 	totalCount := len(tasks)
 	pageSize := query.PageSize
 	if pageSize <= 0 {
-		pageSize = 20
+		pageSize = DefaultPageSize
 	}
-	if pageSize > 100 {
-		pageSize = 100
+	if pageSize > MaxPageSize {
+		pageSize = MaxPageSize
 	}
 
 	startIndex := 0
@@ -317,7 +323,7 @@ func (s *TaskService) SearchTasks(query models.SearchTasksQuery) *models.SearchT
 
 	limit := query.PageSize
 	if limit <= 0 {
-		limit = 20
+		limit = DefaultPageSize
 	}
 	if limit > len(matches) {
 		limit = len(matches)

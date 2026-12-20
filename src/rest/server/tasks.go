@@ -7,17 +7,12 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-const defaultPageSize = 20
-
 // listTasks handles GET /tasks
 func (h *Handler) listTasks(c *gin.Context) {
 	var query models.ListTasksQuery
 	if err := c.ShouldBindQuery(&query); err != nil {
 		respondBindError(c, err)
 		return
-	}
-	if query.PageSize == 0 {
-		query.PageSize = defaultPageSize
 	}
 
 	response, err := h.taskService.ListTasks(query)
@@ -34,9 +29,6 @@ func (h *Handler) searchTasks(c *gin.Context) {
 	if err := c.ShouldBindQuery(&query); err != nil {
 		respondBindError(c, err)
 		return
-	}
-	if query.PageSize == 0 {
-		query.PageSize = defaultPageSize
 	}
 
 	c.JSON(http.StatusOK, h.taskService.SearchTasks(query))
