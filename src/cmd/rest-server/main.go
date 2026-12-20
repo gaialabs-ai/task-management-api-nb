@@ -10,22 +10,20 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/cloudstreet-dev/REST-gRPC-in-33-Languages/code/go/internal/config"
+	"github.com/cloudstreet-dev/REST-gRPC-in-33-Languages/code/go/internal/middleware"
 	"github.com/cloudstreet-dev/REST-gRPC-in-33-Languages/code/go/internal/services"
 	"github.com/cloudstreet-dev/REST-gRPC-in-33-Languages/code/go/rest/server"
 	"github.com/gin-gonic/gin"
 )
 
 func main() {
-	// Get port from environment or use default
-	port := os.Getenv("PORT")
-	if port == "" {
-		port = "8080"
+	cfg, err := config.Load(os.Getenv)
+	if err != nil {
+		log.Fatalf("Invalid configuration: %v", err)
 	}
-
-	// Set Gin mode based on environment
-	if os.Getenv("GIN_MODE") == "" {
-		gin.SetMode(gin.DebugMode)
-	}
+	port := cfg.Port
+	gin.SetMode(cfg.GinMode)
 
 	// Create Gin router
 	router := gin.New()
@@ -33,7 +31,7 @@ func main() {
 	// Add middleware
 	router.Use(gin.Logger())
 	router.Use(gin.Recovery())
-	router.Use(corsMiddleware())
+	router.Use(middleware.CORS())
 
 	// Initialize services
 	taskService := services.NewTaskService()
@@ -75,20 +73,4 @@ func main() {
 	}
 
 	log.Println("Server shutdown complete")
-}
-
-// corsMiddleware adds CORS headers to responses
-func corsMiddleware() gin.HandlerFunc {
-	return func(c *gin.Context) {
-		c.Writer.Header().Set("Access-Control-Allow-Origin", "*")
-		c.Writer.Header().Set("Access-Control-Allow-Methods", "GET, POST, PUT, PATCH, DELETE, OPTIONS")
-		c.Writer.Header().Set("Access-Control-Allow-Headers", "Origin, Content-Type, Accept, Authorization")
-
-		if c.Request.Method == "OPTIONS" {
-			c.AbortWithStatus(204)
-			return
-		}
-
-		c.Next()
-	}
 }

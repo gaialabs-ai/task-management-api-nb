@@ -57,9 +57,9 @@ type Task struct {
 type CreateTaskRequest struct {
 	Title       string       `json:"title" binding:"required,min=1,max=200"`
 	Description string       `json:"description"`
-	Priority    TaskPriority `json:"priority"`
-	Tags        []string     `json:"tags"`
-	AssignedTo  *string      `json:"assigned_to,omitempty"`
+	Priority    TaskPriority `json:"priority" binding:"omitempty,task_priority"`
+	Tags        []string     `json:"tags" binding:"omitempty,max=20,dive,tag"`
+	AssignedTo  *string      `json:"assigned_to,omitempty" binding:"omitempty,max=100"`
 	DueDate     *time.Time   `json:"due_date,omitempty"`
 }
 
@@ -67,21 +67,21 @@ type CreateTaskRequest struct {
 type UpdateTaskRequest struct {
 	Title       *string       `json:"title,omitempty" binding:"omitempty,min=1,max=200"`
 	Description *string       `json:"description,omitempty"`
-	Status      *TaskStatus   `json:"status,omitempty"`
-	Priority    *TaskPriority `json:"priority,omitempty"`
-	Tags        []string      `json:"tags,omitempty"`
-	AssignedTo  *string       `json:"assigned_to,omitempty"`
+	Status      *TaskStatus   `json:"status,omitempty" binding:"omitempty,task_status"`
+	Priority    *TaskPriority `json:"priority,omitempty" binding:"omitempty,task_priority"`
+	Tags        []string      `json:"tags,omitempty" binding:"omitempty,max=20,dive,tag"`
+	AssignedTo  *string       `json:"assigned_to,omitempty" binding:"omitempty,max=100"`
 	DueDate     *time.Time    `json:"due_date,omitempty"`
 }
 
 // UpdateTaskStatusRequest represents a request to update task status
 type UpdateTaskStatusRequest struct {
-	Status TaskStatus `json:"status" binding:"required"`
+	Status TaskStatus `json:"status" binding:"required,task_status"`
 }
 
 // SearchTasksQuery represents query parameters for searching tasks
 type SearchTasksQuery struct {
-	Query    string `form:"q" binding:"required,min=1"`
+	Query    string `form:"q" binding:"required,min=1,max=200"`
 	PageSize int    `form:"page_size,default=20" binding:"min=1,max=100"`
 }
 
@@ -95,11 +95,11 @@ type SearchTasksResponse struct {
 // ListTasksQuery represents query parameters for listing tasks
 type ListTasksQuery struct {
 	PageSize   int        `form:"page_size,default=20" binding:"min=1,max=100"`
-	PageToken  string     `form:"page_token"`
-	Status     TaskStatus `form:"status"`
-	AssignedTo string     `form:"assigned_to"`
-	Tags       string     `form:"tags"`
-	SortOrder  SortOrder  `form:"sort_order"`
+	PageToken  string     `form:"page_token" binding:"omitempty,page_token"`
+	Status     TaskStatus `form:"status" binding:"omitempty,task_status"`
+	AssignedTo string     `form:"assigned_to" binding:"omitempty,max=100"`
+	Tags       string     `form:"tags" binding:"omitempty,tag_list"`
+	SortOrder  SortOrder  `form:"sort_order" binding:"omitempty,sort_order"`
 }
 
 // ListTasksResponse represents the response for listing tasks
@@ -128,7 +128,18 @@ type ErrorDetail struct {
 	Details interface{} `json:"details,omitempty"`
 }
 
-// Validate validates the task status
+// IsValid reports whether the sort order is a known value.
+func (o SortOrder) IsValid() bool {
+	switch o {
+	case SortOrderCreatedAtAsc, SortOrderCreatedAtDesc, SortOrderDueDateAsc,
+		SortOrderDueDateDesc, SortOrderPriorityAsc, SortOrderPriorityDesc:
+		return true
+	default:
+		return false
+	}
+}
+
+// IsValid validates the task status
 func (s TaskStatus) IsValid() bool {
 	switch s {
 	case TaskStatusPending, TaskStatusInProgress, TaskStatusCompleted,
@@ -139,7 +150,7 @@ func (s TaskStatus) IsValid() bool {
 	}
 }
 
-// Validate validates the task priority
+// IsValid validates the task priority
 func (p TaskPriority) IsValid() bool {
 	switch p {
 	case TaskPriorityLow, TaskPriorityMedium, TaskPriorityHigh, TaskPriorityCritical:
@@ -149,7 +160,7 @@ func (p TaskPriority) IsValid() bool {
 	}
 }
 
-// GetPriorityValue returns a numeric value for priority sorting
+// GetValue returns a numeric value for priority sorting
 func (p TaskPriority) GetValue() int {
 	switch p {
 	case TaskPriorityLow:

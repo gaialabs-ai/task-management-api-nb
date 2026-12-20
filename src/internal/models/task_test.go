@@ -39,3 +39,12 @@ func TestTaskPriorityGetValue(t *testing.T) {
 		assert.Equal(t, tt.want, tt.p.GetValue(), tt.p)
 	}
 }
+
+func TestSortOrderIsValid(t *testing.T) {
+	for _, o := range []SortOrder{SortOrderCreatedAtAsc, SortOrderCreatedAtDesc, SortOrderDueDateAsc, SortOrderDueDateDesc, SortOrderPriorityAsc, SortOrderPriorityDesc} {
+		assert.True(t, o.IsValid(), o)
+	}
+	for _, o := range []SortOrder{"", "bogus", "created_at"} {
+		assert.False(t, o.IsValid(), o)
+	}
+}

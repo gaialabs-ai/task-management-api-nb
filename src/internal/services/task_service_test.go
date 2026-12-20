@@ -1,7 +1,9 @@
 package services
 
 import (
+	"errors"
 	"fmt"
+	"github.com/cloudstreet-dev/REST-gRPC-in-33-Languages/code/go/internal/apperr"
 	"sync"
 	"testing"
 	"time"
@@ -167,4 +169,46 @@ func TestConcurrentAccess(t *testing.T) {
 		}(i)
 	}
 	wg.Wait()
+}
+
+func TestErrorKinds(t *testing.T) {
+	s := NewTaskService()
+	_, err := s.GetTask("nope")
+	assert.True(t, errors.Is(err, apperr.ErrNotFound))
+	assert.Equal(t, "task with ID nope not found", err.Error())
+	_, err = s.CreateTask(models.CreateTaskRequest{Title: "x", Priority: "bogus"})
+	assert.True(t, errors.Is(err, apperr.ErrValidation))
+	bad := models.TaskStatus("bogus")
+	task, _ := s.CreateTask(models.CreateTaskRequest{Title: "x"})
+	_, err = s.UpdateTask(task.ID, models.UpdateTaskRequest{Status: &bad})
+	assert.True(t, errors.Is(err, apperr.ErrValidation))
+	assert.True(t, errors.Is(s.DeleteTask("nope"), apperr.ErrNotFound))
+}
+
+func TestReturnedTasksAreCopies(t *testing.T) {
+	s := NewTaskService()
+	assignee := "bob"
+	task, _ := s.CreateTask(models.CreateTaskRequest{Title: "x", Tags: []string{"a"}, AssignedTo: &assignee})
+	task.Title = "mutated"
+	task.Tags[0] = "mutated"
+	*task.AssignedTo = "mutated"
+	assignee = "changed"
+
+	got, _ := s.GetTask(task.ID)
+	assert.Equal(t, "x", got.Title)
+	assert.Equal(t, []string{"a"}, got.Tags)
+	assert.Equal(t, "bob", *got.AssignedTo)
+
+	got.Tags[0] = "again"
+	again, _ := s.GetTask(task.ID)
+	assert.Equal(t, []string{"a"}, again.Tags)
+
+	list, _ := s.ListTasks(models.ListTasksQuery{PageSize: 100})
+	for i := range list.Tasks {
+		if len(list.Tasks[i].Tags) > 0 {
+			list.Tasks[i].Tags[0] = "listed"
+		}
+	}
+	final, _ := s.GetTask(task.ID)
+	assert.Equal(t, []string{"a"}, final.Tags)
 }
