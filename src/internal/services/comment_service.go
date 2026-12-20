@@ -6,6 +6,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/cloudstreet-dev/REST-gRPC-in-33-Languages/code/go/internal/apperr"
 	"github.com/cloudstreet-dev/REST-gRPC-in-33-Languages/code/go/internal/models"
 	"github.com/google/uuid"
 )
@@ -28,7 +29,7 @@ func NewCommentService(taskService *TaskService) *CommentService {
 // ListComments returns all comments for a task, sorted by creation time
 func (s *CommentService) ListComments(taskID string) (*models.ListCommentsResponse, error) {
 	if _, err := s.taskService.GetTask(taskID); err != nil {
-		return nil, fmt.Errorf("task with ID %s not found", taskID)
+		return nil, fmt.Errorf("get task for comments: %w", err)
 	}
 
 	s.mu.RLock()
@@ -53,7 +54,7 @@ func (s *CommentService) ListComments(taskID string) (*models.ListCommentsRespon
 // AddComment adds a comment to a task
 func (s *CommentService) AddComment(taskID string, req models.CreateCommentRequest) (*models.Comment, error) {
 	if _, err := s.taskService.GetTask(taskID); err != nil {
-		return nil, fmt.Errorf("task with ID %s not found", taskID)
+		return nil, fmt.Errorf("get task for comments: %w", err)
 	}
 
 	s.mu.Lock()
@@ -70,13 +71,14 @@ func (s *CommentService) AddComment(taskID string, req models.CreateCommentReque
 	}
 
 	s.comments[taskID] = append(s.comments[taskID], comment)
-	return comment, nil
+	result := *comment
+	return &result, nil
 }
 
 // DeleteComment removes a comment from a task
 func (s *CommentService) DeleteComment(taskID, commentID string) error {
 	if _, err := s.taskService.GetTask(taskID); err != nil {
-		return fmt.Errorf("task with ID %s not found", taskID)
+		return fmt.Errorf("get task for comments: %w", err)
 	}
 
 	s.mu.Lock()
@@ -85,10 +87,12 @@ func (s *CommentService) DeleteComment(taskID, commentID string) error {
 	comments := s.comments[taskID]
 	for i, c := range comments {
 		if c.ID == commentID {
-			s.comments[taskID] = append(comments[:i], comments[i+1:]...)
+			updated := make([]*models.Comment, 0, len(comments)-1)
+			updated = append(updated, comments[:i]...)
+			s.comments[taskID] = append(updated, comments[i+1:]...)
 			return nil
 		}
 	}
 
-	return fmt.Errorf("comment with ID %s not found on task %s", commentID, taskID)
+	return apperr.NotFound("comment with ID %s not found on task %s", commentID, taskID)
 }

@@ -1,13 +1,13 @@
 package services
 
 import (
-	"fmt"
 	"sort"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
 
+	"github.com/cloudstreet-dev/REST-gRPC-in-33-Languages/code/go/internal/apperr"
 	"github.com/cloudstreet-dev/REST-gRPC-in-33-Languages/code/go/internal/models"
 	"github.com/google/uuid"
 )
@@ -47,6 +47,29 @@ func (s *TaskService) initializeSampleData() {
 	for _, req := range sampleTasks {
 		s.CreateTask(req)
 	}
+}
+
+// cloneTask deep-copies a task so callers never share memory with the store.
+func cloneTask(t *models.Task) *models.Task {
+	c := *t
+	c.Tags = append([]string{}, t.Tags...)
+	if t.AssignedTo != nil {
+		v := *t.AssignedTo
+		c.AssignedTo = &v
+	}
+	if t.DueDate != nil {
+		v := *t.DueDate
+		c.DueDate = &v
+	}
+	if t.CompletedAt != nil {
+		v := *t.CompletedAt
+		c.CompletedAt = &v
+	}
+	return &c
+}
+
+func taskNotFound(id string) error {
+	return apperr.NotFound("task with ID %s not found", id)
 }
 
 // ListTasks returns a paginated list of tasks with optional filters
@@ -91,7 +114,7 @@ func (s *TaskService) ListTasks(query models.ListTasksQuery) (*models.ListTasksR
 	var paginatedTasks []models.Task
 	if startIndex < totalCount {
 		for _, task := range tasks[startIndex:endIndex] {
-			paginatedTasks = append(paginatedTasks, *task)
+			paginatedTasks = append(paginatedTasks, *cloneTask(task))
 		}
 	}
 
@@ -114,10 +137,10 @@ func (s *TaskService) GetTask(id string) (*models.Task, error) {
 
 	task, exists := s.tasks[id]
 	if !exists {
-		return nil, fmt.Errorf("task with ID %s not found", id)
+		return nil, taskNotFound(id)
 	}
 
-	return task, nil
+	return cloneTask(task), nil
 }
 
 // CreateTask creates a new task
@@ -132,12 +155,18 @@ func (s *TaskService) CreateTask(req models.CreateTaskRequest) (*models.Task, er
 		Description: req.Description,
 		Status:      models.TaskStatusPending,
 		Priority:    req.Priority,
-		Tags:        req.Tags,
+		Tags:        append([]string(nil), req.Tags...),
 		CreatedBy:   "system",
-		AssignedTo:  req.AssignedTo,
 		CreatedAt:   now,
 		UpdatedAt:   now,
-		DueDate:     req.DueDate,
+	}
+	if req.AssignedTo != nil {
+		v := *req.AssignedTo
+		task.AssignedTo = &v
+	}
+	if req.DueDate != nil {
+		v := *req.DueDate
+		task.DueDate = &v
 	}
 
 	// Set default priority if not specified
@@ -147,16 +176,16 @@ func (s *TaskService) CreateTask(req models.CreateTaskRequest) (*models.Task, er
 
 	// Validate priority
 	if !task.Priority.IsValid() {
-		return nil, fmt.Errorf("invalid priority: %s", task.Priority)
+		return nil, apperr.Validation("invalid priority: %s", task.Priority)
 	}
 
 	// Initialize empty tags slice if nil
-	if task.Tags == nil {
+	if len(task.Tags) == 0 {
 		task.Tags = []string{}
 	}
 
 	s.tasks[task.ID] = task
-	return task, nil
+	return cloneTask(task), nil
 }
 
 // UpdateTask updates an existing task
@@ -166,7 +195,7 @@ func (s *TaskService) UpdateTask(id string, req models.UpdateTaskRequest) (*mode
 
 	task, exists := s.tasks[id]
 	if !exists {
-		return nil, fmt.Errorf("task with ID %s not found", id)
+		return nil, taskNotFound(id)
 	}
 
 	// Update fields if provided
@@ -178,7 +207,7 @@ func (s *TaskService) UpdateTask(id string, req models.UpdateTaskRequest) (*mode
 	}
 	if req.Status != nil {
 		if !req.Status.IsValid() {
-			return nil, fmt.Errorf("invalid status: %s", *req.Status)
+			return nil, apperr.Validation("invalid status: %s", *req.Status)
 		}
 		task.Status = *req.Status
 
@@ -190,22 +219,24 @@ func (s *TaskService) UpdateTask(id string, req models.UpdateTaskRequest) (*mode
 	}
 	if req.Priority != nil {
 		if !req.Priority.IsValid() {
-			return nil, fmt.Errorf("invalid priority: %s", *req.Priority)
+			return nil, apperr.Validation("invalid priority: %s", *req.Priority)
 		}
 		task.Priority = *req.Priority
 	}
 	if req.Tags != nil {
-		task.Tags = req.Tags
+		task.Tags = append([]string(nil), req.Tags...)
 	}
 	if req.AssignedTo != nil {
-		task.AssignedTo = req.AssignedTo
+		v := *req.AssignedTo
+		task.AssignedTo = &v
 	}
 	if req.DueDate != nil {
-		task.DueDate = req.DueDate
+		v := *req.DueDate
+		task.DueDate = &v
 	}
 
 	task.UpdatedAt = time.Now()
-	return task, nil
+	return cloneTask(task), nil
 }
 
 // UpdateTaskStatus updates the status of a task
@@ -294,7 +325,7 @@ func (s *TaskService) SearchTasks(query models.SearchTasksQuery) *models.SearchT
 
 	tasks := make([]models.Task, 0, limit)
 	for _, m := range matches[:limit] {
-		tasks = append(tasks, *m.task)
+		tasks = append(tasks, *cloneTask(m.task))
 	}
 
 	return &models.SearchTasksResponse{
@@ -310,7 +341,7 @@ func (s *TaskService) DeleteTask(id string) error {
 	defer s.mu.Unlock()
 
 	if _, exists := s.tasks[id]; !exists {
-		return fmt.Errorf("task with ID %s not found", id)
+		return taskNotFound(id)
 	}
 
 	delete(s.tasks, id)
