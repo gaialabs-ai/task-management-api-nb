@@ -55,22 +55,22 @@ func (s *TaskService) initializeSampleData() {
 	}
 }
 
+// clonePtr returns a pointer to a copy of *p, or nil if p is nil.
+func clonePtr[T any](p *T) *T {
+	if p == nil {
+		return nil
+	}
+	v := *p
+	return &v
+}
+
 // cloneTask deep-copies a task so callers never share memory with the store.
 func cloneTask(t *models.Task) *models.Task {
 	c := *t
 	c.Tags = append([]string{}, t.Tags...)
-	if t.AssignedTo != nil {
-		v := *t.AssignedTo
-		c.AssignedTo = &v
-	}
-	if t.DueDate != nil {
-		v := *t.DueDate
-		c.DueDate = &v
-	}
-	if t.CompletedAt != nil {
-		v := *t.CompletedAt
-		c.CompletedAt = &v
-	}
+	c.AssignedTo = clonePtr(t.AssignedTo)
+	c.DueDate = clonePtr(t.DueDate)
+	c.CompletedAt = clonePtr(t.CompletedAt)
 	return &c
 }
 
@@ -166,14 +166,8 @@ func (s *TaskService) CreateTask(req models.CreateTaskRequest) (*models.Task, er
 		CreatedAt:   now,
 		UpdatedAt:   now,
 	}
-	if req.AssignedTo != nil {
-		v := *req.AssignedTo
-		task.AssignedTo = &v
-	}
-	if req.DueDate != nil {
-		v := *req.DueDate
-		task.DueDate = &v
-	}
+	task.AssignedTo = clonePtr(req.AssignedTo)
+	task.DueDate = clonePtr(req.DueDate)
 
 	// Set default priority if not specified
 	if task.Priority == "" {
@@ -233,12 +227,10 @@ func (s *TaskService) UpdateTask(id string, req models.UpdateTaskRequest) (*mode
 		task.Tags = append([]string(nil), req.Tags...)
 	}
 	if req.AssignedTo != nil {
-		v := *req.AssignedTo
-		task.AssignedTo = &v
+		task.AssignedTo = clonePtr(req.AssignedTo)
 	}
 	if req.DueDate != nil {
-		v := *req.DueDate
-		task.DueDate = &v
+		task.DueDate = clonePtr(req.DueDate)
 	}
 
 	task.UpdatedAt = time.Now()
