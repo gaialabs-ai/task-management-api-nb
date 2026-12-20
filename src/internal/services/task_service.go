@@ -112,9 +112,10 @@ func (s *TaskService) ListTasks(query models.ListTasksQuery) (*models.ListTasksR
 		}
 	}
 
-	endIndex := startIndex + pageSize
-	if endIndex > totalCount {
-		endIndex = totalCount
+	// Compare against the remaining count so a huge page token cannot overflow.
+	endIndex := totalCount
+	if startIndex <= totalCount-pageSize {
+		endIndex = startIndex + pageSize
 	}
 
 	var paginatedTasks []models.Task
