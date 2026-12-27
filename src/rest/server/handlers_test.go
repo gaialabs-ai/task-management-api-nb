@@ -521,3 +521,552 @@ func TestListTasksNegativePageTokenIsInternalServerError(t *testing.T) {
 		t.Errorf("POST after panic: status = %d, want 201; body: %s", rec.Code, rec.Body)
 	}
 }
+
+// Tests for GET /api/v1/tasks/overdue and PATCH /api/v1/tasks/:id/assignee.
+// Unlike the characterization tests above, these state the intended behaviour.
+// testTime instants are in 2020, so as due dates they are well in the past.
+
+const overduePath = tasksPath + "/overdue"
+
+// futureTime is a due date well ahead of the wall clock.
+func futureTime() *time.Time {
+	v := time.Now().AddDate(10, 0, 0)
+	return &v
+}
+
+func getOverdue(router http.Handler, query url.Values) *httptest.ResponseRecorder {
+	target := overduePath
+	if len(query) > 0 {
+		target += "?" + query.Encode()
+	}
+	return performRequest(router, http.MethodGet, target, "")
+}
+
+func getOverdueList(t *testing.T, router http.Handler, query url.Values) models.ListTasksResponse {
+	t.Helper()
+	return decodeTaskList(t, getOverdue(router, query))
+}
+
+// createOverdueTasks creates testTag tasks titled task-001, task-002, ... whose
+// due dates are past, distinct and ascend with the number. They are created in
+// reverse, so that creation order is not due date order.
+func createOverdueTasks(t *testing.T, svc *services.TaskService, count int) []string {
+	t.Helper()
+	titles := make([]string, count)
+	for i := count; i >= 1; i-- {
+		titles[i-1] = fmt.Sprintf("task-%03d", i)
+		mustCreateTask(t, svc, models.CreateTaskRequest{Title: titles[i-1], DueDate: timePtr(i), Tags: []string{testTag}})
+	}
+	return titles
+}
+
+func decodeFields(t *testing.T, data []byte) map[string]json.RawMessage {
+	t.Helper()
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(data, &fields); err != nil {
+		t.Fatalf("decode object: %v; body: %s", err, data)
+	}
+	return fields
+}
+
+func assertKeys(t *testing.T, fields map[string]json.RawMessage, want ...string) {
+	t.Helper()
+	var keys []string
+	for key := range fields {
+		keys = append(keys, key)
+	}
+	assertSameTitles(t, keys, want...)
+}
+
+// assertError checks the status and the ErrorResponse shape and code.
+func assertError(t *testing.T, rec *httptest.ResponseRecorder, status int, code string) {
+	t.Helper()
+	if rec.Code != status {
+		t.Errorf("status = %d, want %d; body: %s", rec.Code, status, rec.Body)
+	}
+	var resp models.ErrorResponse
+	if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
+		t.Fatalf("decode error response: %v; body: %s", err, rec.Body)
+	}
+	if resp.Error.Code != code || resp.Error.Message == "" {
+		t.Errorf("error = %+v, want code %q and a message", resp.Error, code)
+	}
+}
+
+// decodeTask requires a 200 and decodes the task.
+func decodeTask(t *testing.T, rec *httptest.ResponseRecorder) models.Task {
+	t.Helper()
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200; body: %s", rec.Code, rec.Body)
+	}
+	var task models.Task
+	if err := json.Unmarshal(rec.Body.Bytes(), &task); err != nil {
+		t.Fatalf("decode task: %v; body: %s", err, rec.Body)
+	}
+	return task
+}
+
+func patchAssignee(router http.Handler, id, body string) *httptest.ResponseRecorder {
+	return performRequest(router, http.MethodPatch, tasksPath+"/"+id+"/assignee", body)
+}
+
+// assigneeBody is the JSON body {"assigned_to": value}, with value escaped.
+func assigneeBody(t *testing.T, value string) string {
+	t.Helper()
+	body, err := json.Marshal(map[string]string{"assigned_to": value})
+	if err != nil {
+		t.Fatalf("marshal body: %v", err)
+	}
+	return string(body)
+}
+
+func assertAssignee(t *testing.T, task models.Task, want string) {
+	t.Helper()
+	if task.AssignedTo == nil {
+		t.Errorf("assigned_to is unset, want %q", want)
+	} else if *task.AssignedTo != want {
+		t.Errorf("assigned_to = %q, want %q", *task.AssignedTo, want)
+	}
+}
+
+func TestOverdueResponseShape(t *testing.T) {
+	router, svc := newTestRouter()
+	late := mustCreateTask(t, svc, models.CreateTaskRequest{
+		Title:       "late",
+		Description: "a late task",
+		AssignedTo:  stringPtr("alice"),
+		DueDate:     timePtr(1),
+		Tags:        []string{testTag},
+	})
+	mustCreateTask(t, svc, models.CreateTaskRequest{Title: "upcoming", DueDate: futureTime()})
+
+	rec := getOverdue(router, nil)
+	resp := decodeTaskList(t, rec)
+	if got := rec.Header().Get("Content-Type"); !strings.HasPrefix(got, "application/json") {
+		t.Errorf("Content-Type = %q, want application/json", got)
+	}
+	fields := decodeFields(t, rec.Body.Bytes())
+	assertKeys(t, fields, "tasks", "total_count")
+	if got := string(fields["total_count"]); got != "1" {
+		t.Errorf("total_count = %s, want 1", got)
+	}
+
+	var rawTasks []json.RawMessage
+	if err := json.Unmarshal(fields["tasks"], &rawTasks); err != nil || len(rawTasks) != 1 {
+		t.Fatalf("tasks = %s (err %v), want an array of one task", fields["tasks"], err)
+	}
+	assertKeys(t, decodeFields(t, rawTasks[0]),
+		"id", "title", "description", "status", "priority", "tags",
+		"created_by", "assigned_to", "created_at", "updated_at", "due_date")
+	got := resp.Tasks[0]
+	if got.ID != late.ID || got.Title != "late" || got.Status != models.TaskStatusPending {
+		t.Errorf("task = %+v, want the pending task %q", got, late.ID)
+	}
+	if got.DueDate == nil || !got.DueDate.Equal(testTime(1)) {
+		t.Errorf("due_date = %v, want %v", got.DueDate, testTime(1))
+	}
+	assertAssignee(t, got, "alice")
+
+	// With a further page, next_page_token is added as a string.
+	mustCreateTask(t, svc, models.CreateTaskRequest{Title: "also late", DueDate: timePtr(2)})
+	fields = decodeFields(t, getOverdue(router, url.Values{"page_size": {"1"}}).Body.Bytes())
+	assertKeys(t, fields, "tasks", "total_count", "next_page_token")
+	if got := string(fields["next_page_token"]); got != `"1"` {
+		t.Errorf("next_page_token = %s, want \"1\"", got)
+	}
+}
+
+func TestOverdueEmptyResultIsAnEmptyArray(t *testing.T) {
+	assertBody := func(t *testing.T, router http.Handler, query url.Values, want string) {
+		t.Helper()
+		rec := getOverdue(router, query)
+		if rec.Code != http.StatusOK || rec.Body.String() != want {
+			t.Errorf("GET %q: status=%d body=%s, want 200 %s", query.Encode(), rec.Code, rec.Body, want)
+		}
+	}
+	const none = `{"tasks":[],"total_count":0}`
+
+	router, svc := newTestRouter()
+	assertBody(t, router, nil, none) // only the undated seeds
+
+	mustCreateTask(t, svc, models.CreateTaskRequest{Title: "upcoming", DueDate: futureTime()})
+	done := mustCreateTask(t, svc, models.CreateTaskRequest{Title: "done", DueDate: timePtr(1)})
+	if _, err := svc.UpdateTaskStatus(done.ID, models.TaskStatusCompleted); err != nil {
+		t.Fatalf("complete task: %v", err)
+	}
+	assertBody(t, router, nil, none)
+
+	mustCreateTask(t, svc, models.CreateTaskRequest{Title: "late", DueDate: timePtr(1)})
+	assertBody(t, router, url.Values{"tags": {"no-such-tag"}}, none)
+	assertBody(t, router, url.Values{"status": {"completed"}}, none)
+	for _, token := range []string{"1", "1000", strconv.Itoa(math.MaxInt)} {
+		assertBody(t, router, url.Values{"page_token": {token}}, `{"tasks":[],"total_count":1}`)
+	}
+}
+
+func TestOverdueDefaultOrdering(t *testing.T) {
+	router, svc := newTestRouter()
+	var created []*models.Task
+	// Many tasks share each due date, so ties are broken by ID or show up.
+	for _, n := range []int{3, 1, 4, 2} {
+		for i := 0; i < 6; i++ {
+			created = append(created, mustCreateTask(t, svc, models.CreateTaskRequest{
+				Title: fmt.Sprintf("due-%d-%d", n, i), DueDate: timePtr(n),
+			}))
+		}
+	}
+	sort.Slice(created, func(i, j int) bool {
+		if !created[i].DueDate.Equal(*created[j].DueDate) {
+			return created[i].DueDate.Before(*created[j].DueDate)
+		}
+		return created[i].ID < created[j].ID
+	})
+	var want []string
+	for _, task := range created {
+		want = append(want, task.Title)
+	}
+
+	for i := 0; i < 10; i++ {
+		resp := getOverdueList(t, router, url.Values{"page_size": {"100"}})
+		assertTitles(t, taskTitles(resp.Tasks), want...)
+		if t.Failed() {
+			return
+		}
+	}
+}
+
+func TestOverdueQueryFilters(t *testing.T) {
+	router, svc := newTestRouter()
+	create := func(title string, due *time.Time, status models.TaskStatus, priority models.TaskPriority, assignee *string, tags ...string) {
+		task := mustCreateTask(t, svc, models.CreateTaskRequest{
+			Title: title, DueDate: due, Priority: priority, AssignedTo: assignee, Tags: tags,
+		})
+		if _, err := svc.UpdateTaskStatus(task.ID, status); err != nil {
+			t.Fatalf("set status of %q: %v", title, err)
+		}
+	}
+	alice, bob := stringPtr("alice"), stringPtr("bob")
+	create("first", timePtr(1), models.TaskStatusPending, models.TaskPriorityLow, alice, "red", "blue")
+	create("second", timePtr(2), models.TaskStatusInProgress, models.TaskPriorityCritical, alice, "red")
+	create("third", timePtr(3), models.TaskStatusOnHold, models.TaskPriorityMedium, bob, "red", "blue")
+	create("fourth", timePtr(4), models.TaskStatusPending, models.TaskPriorityHigh, nil, "blue")
+	create("done", timePtr(1), models.TaskStatusCompleted, models.TaskPriorityHigh, alice, "red", "blue")
+	create("dropped", timePtr(1), models.TaskStatusCancelled, models.TaskPriorityHigh, alice, "red", "blue")
+	create("upcoming", futureTime(), models.TaskStatusPending, models.TaskPriorityHigh, alice, "red", "blue")
+
+	tests := []struct {
+		name  string
+		query url.Values
+		want  []string
+	}{
+		{name: "none", want: []string{"first", "second", "third", "fourth"}},
+		{name: "status", query: url.Values{"status": {"pending"}}, want: []string{"first", "fourth"}},
+		{name: "completed status", query: url.Values{"status": {"completed"}}},
+		{name: "cancelled status", query: url.Values{"status": {"cancelled"}}},
+		{name: "assigned_to", query: url.Values{"assigned_to": {"alice"}}, want: []string{"first", "second"}},
+		{name: "tags", query: url.Values{"tags": {"red, blue"}}, want: []string{"first", "third"}},
+		{
+			name:  "combined",
+			query: url.Values{"status": {"in_progress"}, "assigned_to": {"alice"}, "tags": {"red"}},
+			want:  []string{"second"},
+		},
+		{name: "due_date_desc", query: url.Values{"sort_order": {"due_date_desc"}}, want: []string{"fourth", "third", "second", "first"}},
+		{name: "priority_desc", query: url.Values{"sort_order": {"priority_desc"}}, want: []string{"second", "fourth", "third", "first"}},
+		{name: "created_at_asc", query: url.Values{"sort_order": {"created_at_asc"}}, want: []string{"first", "second", "third", "fourth"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			resp := getOverdueList(t, router, tt.query)
+			// created_at can tie on a coarse clock, so its order is not asserted.
+			if tt.query.Get("sort_order") == "created_at_asc" {
+				assertSameTitles(t, taskTitles(resp.Tasks), tt.want...)
+			} else {
+				assertTitles(t, taskTitles(resp.Tasks), tt.want...)
+			}
+			if resp.TotalCount != len(tt.want) {
+				t.Errorf("total_count = %d, want %d", resp.TotalCount, len(tt.want))
+			}
+		})
+	}
+}
+
+func TestOverduePagination(t *testing.T) {
+	router, svc := newTestRouter()
+	titles := createOverdueTasks(t, svc, 25)
+
+	t.Run("traversal", func(t *testing.T) {
+		query := url.Values{"page_size": {"10"}}
+		var seen []string
+		wantTokens := []string{"10", "20", ""}
+		for page, wantLen := range []int{10, 10, 5} {
+			resp := getOverdueList(t, router, query)
+			if len(resp.Tasks) != wantLen || resp.NextPageToken != wantTokens[page] || resp.TotalCount != 25 {
+				t.Fatalf("page %d: len=%d token=%q total=%d, want len=%d token=%q total=25",
+					page, len(resp.Tasks), resp.NextPageToken, resp.TotalCount, wantLen, wantTokens[page])
+			}
+			seen = append(seen, taskTitles(resp.Tasks)...)
+			query.Set("page_token", resp.NextPageToken)
+		}
+		assertTitles(t, seen, titles...)
+	})
+
+	t.Run("default page size is 20", func(t *testing.T) {
+		resp := getOverdueList(t, router, nil)
+		assertTitles(t, taskTitles(resp.Tasks), titles[:20]...)
+		if resp.NextPageToken != "20" || resp.TotalCount != 25 {
+			t.Errorf("token=%q total=%d, want token=\"20\" total=25", resp.NextPageToken, resp.TotalCount)
+		}
+	})
+
+	t.Run("maximum page size", func(t *testing.T) {
+		resp := getOverdueList(t, router, url.Values{"page_size": {"100"}})
+		assertTitles(t, taskTitles(resp.Tasks), titles...)
+		if resp.NextPageToken != "" {
+			t.Errorf("next_page_token = %q, want none", resp.NextPageToken)
+		}
+	})
+}
+
+func TestOverdueInvalidPageSize(t *testing.T) {
+	router, _ := newTestRouter()
+
+	for _, pageSize := range []string{"101", "0", "-1", "abc", ""} {
+		t.Run(strconv.Quote(pageSize), func(t *testing.T) {
+			rec := getOverdue(router, url.Values{"page_size": {pageSize}})
+			assertError(t, rec, http.StatusBadRequest, "VALIDATION_ERROR")
+		})
+	}
+}
+
+// GET /tasks answers a negative token with 500; the overdue list must not.
+func TestOverdueBadPageTokenStartsAtFirstPage(t *testing.T) {
+	router, svc := newTestRouter()
+	titles := createOverdueTasks(t, svc, 3)
+
+	for _, token := range []string{"-1", "-5", "-25", strconv.Itoa(math.MinInt), "abc", "1.5"} {
+		t.Run(token, func(t *testing.T) {
+			resp := getOverdueList(t, router, url.Values{"page_size": {"2"}, "page_token": {token}})
+			assertTitles(t, taskTitles(resp.Tasks), titles[:2]...)
+			if resp.NextPageToken != "2" || resp.TotalCount != 3 {
+				t.Errorf("token=%q total=%d, want token=\"2\" total=3", resp.NextPageToken, resp.TotalCount)
+			}
+
+			// The same with nothing to list.
+			empty := getOverdueList(t, router, url.Values{"tags": {"no-such-tag"}, "page_token": {token}})
+			if len(empty.Tasks) != 0 || empty.TotalCount != 0 {
+				t.Errorf("no matches: len=%d total=%d, want 0 and 0", len(empty.Tasks), empty.TotalCount)
+			}
+		})
+	}
+}
+
+func TestOverdueRouteAndItsNeighbours(t *testing.T) {
+	router, svc := newTestRouter()
+	late := mustCreateTask(t, svc, models.CreateTaskRequest{Title: "late", DueDate: timePtr(1)})
+	get := func(target string) *httptest.ResponseRecorder {
+		return performRequest(router, http.MethodGet, target, "")
+	}
+
+	t.Run("overdue is not captured by :id", func(t *testing.T) {
+		rec := get(overduePath)
+		assertTitles(t, taskTitles(decodeTaskList(t, rec).Tasks), "late")
+		assertKeys(t, decodeFields(t, rec.Body.Bytes()), "tasks", "total_count")
+	})
+
+	t.Run("by id", func(t *testing.T) {
+		if got := decodeTask(t, get(tasksPath+"/"+late.ID)); got.ID != late.ID || got.Title != "late" {
+			t.Errorf("task = %+v, want %q", got, late.ID)
+		}
+	})
+
+	t.Run("unknown id", func(t *testing.T) {
+		assertError(t, get(tasksPath+"/00000000-0000-0000-0000-000000000000"), http.StatusNotFound, "NOT_FOUND")
+	})
+
+	t.Run("search", func(t *testing.T) {
+		rec := get(tasksPath + "/search?q=grpc")
+		if rec.Code != http.StatusOK {
+			t.Fatalf("status = %d, want 200; body: %s", rec.Code, rec.Body)
+		}
+		var resp models.SearchTasksResponse
+		if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
+			t.Fatalf("decode search response: %v", err)
+		}
+		assertTitles(t, taskTitles(resp.Tasks), "Add gRPC support")
+		if resp.TotalCount != 1 || resp.Query != "grpc" {
+			t.Errorf("total=%d query=%q, want total=1 query=\"grpc\"", resp.TotalCount, resp.Query)
+		}
+		assertError(t, get(tasksPath+"/search"), http.StatusBadRequest, "VALIDATION_ERROR")
+	})
+
+	t.Run("stats", func(t *testing.T) {
+		rec := get(tasksPath + "/stats")
+		if rec.Code != http.StatusOK {
+			t.Fatalf("status = %d, want 200; body: %s", rec.Code, rec.Body)
+		}
+		assertKeys(t, decodeFields(t, rec.Body.Bytes()), "total", "by_status", "by_priority")
+		var stats models.TaskStats
+		if err := json.Unmarshal(rec.Body.Bytes(), &stats); err != nil {
+			t.Fatalf("decode stats: %v", err)
+		}
+		if stats.Total != 3 || stats.ByStatus[models.TaskStatusPending] != 3 || len(stats.ByStatus) != 5 || len(stats.ByPriority) != 4 {
+			t.Errorf("stats = %+v, want 3 pending tasks, 5 statuses and 4 priorities", stats)
+		}
+	})
+}
+
+func TestAssigneeReturnsUpdatedTask(t *testing.T) {
+	router, svc := newTestRouter()
+	task := mustCreateTask(t, svc, models.CreateTaskRequest{
+		Title: "handover", DueDate: timePtr(1), Tags: []string{testTag},
+	})
+	task.UpdatedAt = testTime(0)
+	createdAt := task.CreatedAt
+	start := time.Now().Truncate(0) // responses carry no monotonic reading
+
+	got := decodeTask(t, patchAssignee(router, task.ID, `{"assigned_to":"alice"}`))
+
+	assertAssignee(t, got, "alice")
+	if got.UpdatedAt.Before(start) {
+		t.Errorf("updated_at = %v, want it refreshed (not before %v)", got.UpdatedAt, start)
+	}
+	if got.ID != task.ID || got.Title != "handover" || got.Status != models.TaskStatusPending ||
+		got.DueDate == nil || !got.DueDate.Equal(testTime(1)) || !got.CreatedAt.Equal(createdAt) {
+		t.Errorf("task = %+v, want its other fields unchanged", got)
+	}
+	assertTitles(t, got.Tags, testTag)
+
+	stored := decodeTask(t, performRequest(router, http.MethodGet, tasksPath+"/"+task.ID, ""))
+	assertAssignee(t, stored, "alice")
+	if !stored.UpdatedAt.Equal(got.UpdatedAt) {
+		t.Errorf("stored updated_at = %v, want %v", stored.UpdatedAt, got.UpdatedAt)
+	}
+}
+
+func TestAssigneeTrimsAndReassigns(t *testing.T) {
+	router, svc := newTestRouter()
+	task := mustCreateTask(t, svc, models.CreateTaskRequest{Title: "handover"})
+
+	got := decodeTask(t, patchAssignee(router, task.ID, assigneeBody(t, " \t alice smith \r\n")))
+	assertAssignee(t, got, "alice smith")
+
+	got = decodeTask(t, patchAssignee(router, task.ID, assigneeBody(t, "bob")))
+	assertAssignee(t, got, "bob")
+
+	resp := getTaskList(t, router, url.Values{"assigned_to": {"bob"}})
+	assertTitles(t, taskTitles(resp.Tasks), "handover")
+	resp = getTaskList(t, router, url.Values{"assigned_to": {"alice smith"}})
+	assertTitles(t, taskTitles(resp.Tasks))
+}
+
+func TestAssigneeInAnyStatus(t *testing.T) {
+	router, svc := newTestRouter()
+
+	for _, status := range []models.TaskStatus{
+		models.TaskStatusPending, models.TaskStatusInProgress, models.TaskStatusCompleted,
+		models.TaskStatusCancelled, models.TaskStatusOnHold,
+	} {
+		t.Run(string(status), func(t *testing.T) {
+			task := mustCreateTask(t, svc, models.CreateTaskRequest{Title: string(status)})
+			if _, err := svc.UpdateTaskStatus(task.ID, status); err != nil {
+				t.Fatalf("set status: %v", err)
+			}
+
+			got := decodeTask(t, patchAssignee(router, task.ID, `{"assigned_to":"alice"}`))
+
+			assertAssignee(t, got, "alice")
+			if got.Status != status {
+				t.Errorf("status = %q, want %q", got.Status, status)
+			}
+		})
+	}
+}
+
+// The limit counts characters, not bytes.
+func TestAssigneeAcceptsExactly100Characters(t *testing.T) {
+	router, svc := newTestRouter()
+	task := mustCreateTask(t, svc, models.CreateTaskRequest{Title: "handover"})
+
+	for _, name := range []string{strings.Repeat("a", 100), strings.Repeat("é", 100)} {
+		got := decodeTask(t, patchAssignee(router, task.ID, assigneeBody(t, name)))
+		assertAssignee(t, got, name)
+	}
+}
+
+func TestAssigneeRejectsInvalidBody(t *testing.T) {
+	router, svc := newTestRouter()
+	task := mustCreateTask(t, svc, models.CreateTaskRequest{Title: "handover", AssignedTo: stringPtr("original")})
+	task.UpdatedAt = testTime(0)
+
+	tests := []struct {
+		name string
+		body string
+	}{
+		{name: "empty body", body: ""},
+		{name: "missing field", body: `{}`},
+		{name: "other field only", body: `{"assignee":"alice"}`},
+		{name: "null", body: `{"assigned_to":null}`},
+		{name: "empty string", body: `{"assigned_to":""}`},
+		{name: "spaces", body: `{"assigned_to":"   "}`},
+		{name: "other whitespace", body: `{"assigned_to":"\t\r\n "}`},
+		{name: "101 characters", body: assigneeBody(t, strings.Repeat("a", 101))},
+		// 99 characters once trimmed, but the limit applies to the value as sent.
+		{name: "padded past 100", body: assigneeBody(t, " "+strings.Repeat("a", 99)+" ")},
+		{name: "truncated JSON", body: `{"assigned_to":`},
+		{name: "not JSON", body: `alice`},
+		{name: "number", body: `{"assigned_to":42}`},
+		{name: "array", body: `{"assigned_to":["alice"]}`},
+		{name: "object", body: `{"assigned_to":{"name":"alice"}}`},
+		{name: "array body", body: `["alice"]`},
+		{name: "string body", body: `"alice"`},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			assertError(t, patchAssignee(router, task.ID, tt.body), http.StatusBadRequest, "VALIDATION_ERROR")
+			// The body is validated before the task is looked up.
+			assertError(t, patchAssignee(router, "no-such-task", tt.body), http.StatusBadRequest, "VALIDATION_ERROR")
+
+			stored := decodeTask(t, performRequest(router, http.MethodGet, tasksPath+"/"+task.ID, ""))
+			assertAssignee(t, stored, "original")
+			if !stored.UpdatedAt.Equal(testTime(0)) {
+				t.Errorf("updated_at = %v, want it untouched", stored.UpdatedAt)
+			}
+		})
+	}
+}
+
+func TestAssigneeUnknownTask(t *testing.T) {
+	router, svc := newTestRouter()
+
+	rec := patchAssignee(router, "00000000-0000-0000-0000-000000000000", `{"assigned_to":"alice"}`)
+
+	assertError(t, rec, http.StatusNotFound, "NOT_FOUND")
+	if total := svc.GetStats().Total; total != 2 {
+		t.Errorf("tasks = %d, want the 2 seeds only", total)
+	}
+}
+
+// PUT /tasks/:id keeps its lack of assignee validation.
+func TestPutStillAcceptsValuesAssigneeRejects(t *testing.T) {
+	router, svc := newTestRouter()
+	task := mustCreateTask(t, svc, models.CreateTaskRequest{Title: "handover"})
+
+	tests := []struct {
+		name  string
+		value string
+	}{
+		{name: "empty", value: ""},
+		{name: "blank", value: "   "},
+		{name: "101 characters", value: strings.Repeat("a", 101)},
+		{name: "padded past 100", value: "  " + strings.Repeat("a", 99)},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			body := assigneeBody(t, tt.value)
+			assertError(t, patchAssignee(router, task.ID, body), http.StatusBadRequest, "VALIDATION_ERROR")
+
+			got := decodeTask(t, performRequest(router, http.MethodPut, tasksPath+"/"+task.ID, body))
+			assertAssignee(t, got, tt.value) // stored as sent, without trimming
+		})
+	}
+}
