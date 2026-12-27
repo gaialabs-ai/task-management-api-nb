@@ -176,3 +176,7 @@ Common error codes:
 
 The service version is read from the `SERVICE_VERSION` environment variable and defaults to `7.3.1`.
 Any endpoint that reports the version must use that variable.
+
+## Second push (ckm-20261227-2200-0e8b)
+
+Task titles are limited to 120 characters.
