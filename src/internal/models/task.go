@@ -82,6 +82,11 @@ type UpdateTaskStatusRequest struct {
 	Status TaskStatus `json:"status" binding:"required"`
 }
 
+// AssignTaskRequest represents a request to assign a task to a user
+type AssignTaskRequest struct {
+	AssignedTo string `json:"assigned_to" binding:"required,max=100"`
+}
+
 // SearchTasksQuery represents query parameters for searching tasks
 type SearchTasksQuery struct {
 	Query    string `form:"q" binding:"required,min=1"`

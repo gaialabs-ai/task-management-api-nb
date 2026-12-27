@@ -113,6 +113,61 @@ func paginateTasks(tasks []*models.Task, pageSize int, pageToken string) ([]mode
 	return paginatedTasks, nextPageToken, totalCount
 }
 
+// ListOverdueTasks returns a paginated list of overdue tasks with optional filters
+func (s *TaskService) ListOverdueTasks(query models.ListTasksQuery) (*models.ListTasksResponse, error) {
+	return s.listOverdueTasks(query, time.Now())
+}
+
+func (s *TaskService) listOverdueTasks(query models.ListTasksQuery, now time.Time) (*models.ListTasksResponse, error) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+
+	var tasks []*models.Task
+	for _, task := range s.tasks {
+		if isOverdue(task, now) {
+			tasks = append(tasks, task)
+		}
+	}
+	tasks = s.filterTasks(tasks, query)
+
+	// Sort by ID first: map order is random, and ties must not move between pages.
+	sort.Slice(tasks, func(i, j int) bool {
+		return tasks[i].ID < tasks[j].ID
+	})
+	if query.SortOrder == "" {
+		sort.SliceStable(tasks, func(i, j int) bool {
+			return tasks[i].DueDate.Before(*tasks[j].DueDate)
+		})
+	} else {
+		s.sortTasks(tasks, query.SortOrder)
+	}
+
+	pageToken := query.PageToken
+	if idx, err := strconv.Atoi(pageToken); err != nil || idx < 0 {
+		pageToken = ""
+	} else if idx > len(tasks) {
+		pageToken = strconv.Itoa(len(tasks))
+	}
+
+	page, nextPageToken, totalCount := paginateTasks(tasks, query.PageSize, pageToken)
+	if page == nil {
+		page = []models.Task{}
+	}
+
+	return &models.ListTasksResponse{
+		Tasks:         page,
+		NextPageToken: nextPageToken,
+		TotalCount:    totalCount,
+	}, nil
+}
+
+// isOverdue ignores completed_at, which is kept when a task is reopened.
+func isOverdue(task *models.Task, now time.Time) bool {
+	return task.DueDate != nil && task.DueDate.Before(now) &&
+		task.Status != models.TaskStatusCompleted &&
+		task.Status != models.TaskStatusCancelled
+}
+
 // GetTask retrieves a task by ID
 func (s *TaskService) GetTask(id string) (*models.Task, error) {
 	s.mu.RLock()
@@ -218,6 +273,13 @@ func (s *TaskService) UpdateTask(id string, req models.UpdateTaskRequest) (*mode
 func (s *TaskService) UpdateTaskStatus(id string, status models.TaskStatus) (*models.Task, error) {
 	return s.UpdateTask(id, models.UpdateTaskRequest{
 		Status: &status,
+	})
+}
+
+// AssignTask sets the assignee of a task; callers validate the value
+func (s *TaskService) AssignTask(id, assignee string) (*models.Task, error) {
+	return s.UpdateTask(id, models.UpdateTaskRequest{
+		AssignedTo: &assignee,
 	})
 }
 
