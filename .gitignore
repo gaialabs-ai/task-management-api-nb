@@ -1,0 +1,6 @@
+# Build output
+src/bin/
+
+# Go test binaries and coverage
+*.test
+*.out
