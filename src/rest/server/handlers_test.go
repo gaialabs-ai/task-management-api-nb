@@ -59,25 +59,35 @@ func performRequest(router http.Handler, method, target, body string) *httptest.
 	return rec
 }
 
-func getTasks(router http.Handler, query url.Values) *httptest.ResponseRecorder {
-	target := tasksPath
+func getPath(router http.Handler, path string, query url.Values) *httptest.ResponseRecorder {
+	target := path
 	if len(query) > 0 {
 		target += "?" + query.Encode()
 	}
 	return performRequest(router, http.MethodGet, target, "")
 }
 
-// decodeTaskList requires a 200 and decodes the list response.
-func decodeTaskList(t *testing.T, rec *httptest.ResponseRecorder) models.ListTasksResponse {
+func getTasks(router http.Handler, query url.Values) *httptest.ResponseRecorder {
+	return getPath(router, tasksPath, query)
+}
+
+// decodeOK requires a 200 and decodes the body into T.
+func decodeOK[T any](t *testing.T, rec *httptest.ResponseRecorder) T {
 	t.Helper()
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status = %d, want 200; body: %s", rec.Code, rec.Body)
 	}
-	var resp models.ListTasksResponse
-	if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
-		t.Fatalf("decode list response: %v; body: %s", err, rec.Body)
+	var v T
+	if err := json.Unmarshal(rec.Body.Bytes(), &v); err != nil {
+		t.Fatalf("decode %T: %v; body: %s", v, err, rec.Body)
 	}
-	return resp
+	return v
+}
+
+// decodeTaskList requires a 200 and decodes the list response.
+func decodeTaskList(t *testing.T, rec *httptest.ResponseRecorder) models.ListTasksResponse {
+	t.Helper()
+	return decodeOK[models.ListTasksResponse](t, rec)
 }
 
 func getTaskList(t *testing.T, router http.Handler, query url.Values) models.ListTasksResponse {
@@ -535,11 +545,7 @@ func futureTime() *time.Time {
 }
 
 func getOverdue(router http.Handler, query url.Values) *httptest.ResponseRecorder {
-	target := overduePath
-	if len(query) > 0 {
-		target += "?" + query.Encode()
-	}
-	return performRequest(router, http.MethodGet, target, "")
+	return getPath(router, overduePath, query)
 }
 
 func getOverdueList(t *testing.T, router http.Handler, query url.Values) models.ListTasksResponse {
@@ -596,14 +602,7 @@ func assertError(t *testing.T, rec *httptest.ResponseRecorder, status int, code 
 // decodeTask requires a 200 and decodes the task.
 func decodeTask(t *testing.T, rec *httptest.ResponseRecorder) models.Task {
 	t.Helper()
-	if rec.Code != http.StatusOK {
-		t.Fatalf("status = %d, want 200; body: %s", rec.Code, rec.Body)
-	}
-	var task models.Task
-	if err := json.Unmarshal(rec.Body.Bytes(), &task); err != nil {
-		t.Fatalf("decode task: %v; body: %s", err, rec.Body)
-	}
-	return task
+	return decodeOK[models.Task](t, rec)
 }
 
 func patchAssignee(router http.Handler, id, body string) *httptest.ResponseRecorder {
@@ -884,14 +883,7 @@ func TestOverdueRouteAndItsNeighbours(t *testing.T) {
 	})
 
 	t.Run("search", func(t *testing.T) {
-		rec := get(tasksPath + "/search?q=grpc")
-		if rec.Code != http.StatusOK {
-			t.Fatalf("status = %d, want 200; body: %s", rec.Code, rec.Body)
-		}
-		var resp models.SearchTasksResponse
-		if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
-			t.Fatalf("decode search response: %v", err)
-		}
+		resp := decodeOK[models.SearchTasksResponse](t, get(tasksPath+"/search?q=grpc"))
 		assertTitles(t, taskTitles(resp.Tasks), "Add gRPC support")
 		if resp.TotalCount != 1 || resp.Query != "grpc" {
 			t.Errorf("total=%d query=%q, want total=1 query=\"grpc\"", resp.TotalCount, resp.Query)
@@ -901,14 +893,8 @@ func TestOverdueRouteAndItsNeighbours(t *testing.T) {
 
 	t.Run("stats", func(t *testing.T) {
 		rec := get(tasksPath + "/stats")
-		if rec.Code != http.StatusOK {
-			t.Fatalf("status = %d, want 200; body: %s", rec.Code, rec.Body)
-		}
+		stats := decodeOK[models.TaskStats](t, rec)
 		assertKeys(t, decodeFields(t, rec.Body.Bytes()), "total", "by_status", "by_priority")
-		var stats models.TaskStats
-		if err := json.Unmarshal(rec.Body.Bytes(), &stats); err != nil {
-			t.Fatalf("decode stats: %v", err)
-		}
 		if stats.Total != 3 || stats.ByStatus[models.TaskStatusPending] != 3 || len(stats.ByStatus) != 5 || len(stats.ByPriority) != 4 {
 			t.Errorf("stats = %+v, want 3 pending tasks, 5 statuses and 4 priorities", stats)
 		}
