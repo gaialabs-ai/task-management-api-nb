@@ -171,3 +171,8 @@ Common error codes:
 - `VALIDATION_ERROR` - Invalid input data
 - `NOT_FOUND` - Resource not found
 - `INTERNAL_ERROR` - Server error
+
+## Version reporting (ckm-20261227-2200-0e8b)
+
+The service version is read from the `SERVICE_VERSION` environment variable and defaults to `7.3.1`.
+Any endpoint that reports the version must use that variable.
