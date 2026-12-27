@@ -67,10 +67,14 @@ PORT=3000 go run cmd/rest-server/main.go
 ### Tasks
 - `GET /api/v1/tasks` - List all tasks
   - Query params: `page_size`, `page_token`, `status`, `assigned_to`, `tags`, `sort_order`
+- `GET /api/v1/tasks/overdue` - List overdue tasks (due date in the past, not `completed` or `cancelled`), most overdue first
+  - Query params: the same as for listing all tasks
 - `GET /api/v1/tasks/:id` - Get a specific task
 - `POST /api/v1/tasks` - Create a new task
 - `PUT /api/v1/tasks/:id` - Update a task
 - `PATCH /api/v1/tasks/:id/status` - Update task status only
+- `PATCH /api/v1/tasks/:id/assignee` - Assign or reassign a task
+  - Body: `{"assigned_to": "alice"}` (required, not blank, at most 100 characters)
 - `DELETE /api/v1/tasks/:id` - Delete a task
 
 ## Task Model
