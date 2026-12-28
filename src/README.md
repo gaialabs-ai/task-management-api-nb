@@ -180,3 +180,8 @@ Any endpoint that reports the version must use that variable.
 ## Second push (ckm-20261227-2200-0e8b)
 
 Task titles are limited to 120 characters.
+
+## Rate limiting (ckm-20261228-1239-16c7)
+
+Each client may send 47 requests per minute. Above that the API answers HTTP 429 with the header
+`X-Retry-Bucket: teal-harbor`. Clients must wait 13 seconds before retrying.
