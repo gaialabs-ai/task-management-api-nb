@@ -185,3 +185,7 @@ Task titles are limited to 120 characters.
 
 Each client may send 47 requests per minute. Above that the API answers HTTP 429 with the header
 `X-Retry-Bucket: teal-harbor`. Clients must wait 13 seconds before retrying.
+
+## Second push (ckm-20261228-1239-16c7)
+
+Task descriptions are limited to 900 characters.
