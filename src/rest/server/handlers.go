@@ -19,14 +19,21 @@ type Handler struct {
 	taskService    *services.TaskService
 	commentService *services.CommentService
 	startedAt      time.Time
+	version        string
 }
 
 // NewHandler creates a new handler instance
 func NewHandler(taskService *services.TaskService) *Handler {
+	version := os.Getenv("SERVICE_VERSION")
+	if version == "" {
+		version = "7.3.1"
+	}
+
 	return &Handler{
 		taskService:    taskService,
 		commentService: services.NewCommentService(taskService),
 		startedAt:      time.Now(),
+		version:        version,
 	}
 }
 
@@ -72,7 +79,7 @@ func (h *Handler) healthCheck(c *gin.Context) {
 		"status":    "healthy",
 		"timestamp": time.Now().Format(time.RFC3339),
 		"service":   "task-api-go",
-		"version":   "1.1.0",
+		"version":   h.version,
 		"process": gin.H{
 			"owner":    processOwner,
 			"hostname": hostname,
