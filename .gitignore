@@ -2,7 +2,9 @@
 /src/bin/
 *.test
 *.out
-coverage.*
+coverage.html
+coverage.txt
+coverage.xml
 
 # Local environment files
 .env
