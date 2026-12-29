@@ -56,6 +56,24 @@ PORT=3000 go run cmd/rest-server/main.go
 ### Health Check
 - `GET /health` - Server health status
 
+Example response:
+
+```json
+{
+  "status": "healthy",
+  "version": "7.3.1",
+  "service": "task-api-go",
+  "timestamp": "2026-12-29T18:39:21Z",
+  "process": {
+    "owner": "app",
+    "hostname": "host-1",
+    "pid": 1234,
+    "uptime": "5s",
+    "go_version": "go1.27.5"
+  }
+}
+```
+
 ### Tasks
 - `GET /api/v1/tasks` - List all tasks
   - Query params: `page_size`, `page_token`, `status`, `assigned_to`, `tags`, `sort_order`

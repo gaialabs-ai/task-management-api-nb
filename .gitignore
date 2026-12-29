@@ -1,0 +1,10 @@
+# Go build and test output
+/src/bin/
+*.test
+*.out
+coverage.html
+coverage.txt
+coverage.xml
+
+# Local environment files
+.env
