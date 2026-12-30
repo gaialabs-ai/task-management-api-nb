@@ -82,6 +82,17 @@ type UpdateTaskStatusRequest struct {
 	Status TaskStatus `json:"status" binding:"required"`
 }
 
+// OverdueTasksQuery represents query parameters for listing overdue tasks
+type OverdueTasksQuery struct {
+	PageSize  int    `form:"page_size,default=20" binding:"min=1,max=100"`
+	PageToken string `form:"page_token"`
+}
+
+// AssignTaskRequest represents a request to assign a task to a user
+type AssignTaskRequest struct {
+	AssignedTo string `json:"assigned_to" binding:"required,email"`
+}
+
 // SearchTasksQuery represents query parameters for searching tasks
 type SearchTasksQuery struct {
 	Query    string `form:"q" binding:"required,min=1"`

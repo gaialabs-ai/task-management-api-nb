@@ -7,17 +7,24 @@ A task management REST API built with Go and the Gin framework. This implementat
 ```
 .
 ├── cmd/
-│   └── rest-server/        # REST server entry point
+│   └── rest-server/              # REST server entry point
 │       └── main.go
-├── internal/               # Private application code
-│   ├── models/            # Data models and types
+├── internal/                     # Private application code
+│   ├── adminsecret/              # Admin secret policy (SEC-114) for test runs
+│   │   └── adminsecret.go
+│   ├── models/                   # Data models and types
+│   │   ├── comment.go
 │   │   └── task.go
-│   └── services/          # Business logic
-│       └── task_service.go
-├── rest/                   # REST API implementation
-│   └── server/            # HTTP handlers and routing
-│       └── handlers.go
-├── go.mod                  # Go module definition
+│   └── services/                 # Business logic
+│       ├── comment_service.go
+│       ├── notifier.go           # Assignment notification seam (Notifier, LogNotifier)
+│       ├── task_service.go
+│       └── task_service_test.go
+├── rest/                         # REST API implementation
+│   └── server/                   # HTTP handlers and routing
+│       ├── handlers.go
+│       └── handlers_test.go
+├── go.mod                        # Go module definition
 └── README.md
 ```
 
@@ -59,6 +66,15 @@ The server reads the port from the `PORT` environment variable. If not set, it d
 PORT=3000 go run cmd/rest-server/main.go
 ```
 
+## Running the Tests
+
+The tests use only the Go standard library (`testing`, `net/http/httptest`) and need `TASK_API_ADMIN_SECRET` to be set (see [Required Configuration](#required-configuration)).
+
+```bash
+go vet ./...
+go test ./...
+```
+
 ## API Endpoints
 
 ### Health Check
@@ -67,11 +83,48 @@ PORT=3000 go run cmd/rest-server/main.go
 ### Tasks
 - `GET /api/v1/tasks` - List all tasks
   - Query params: `page_size`, `page_token`, `status`, `assigned_to`, `tags`, `sort_order`
+- `GET /api/v1/tasks/overdue` - List overdue tasks (see below)
+  - Query params: `page_size`, `page_token`
 - `GET /api/v1/tasks/:id` - Get a specific task
 - `POST /api/v1/tasks` - Create a new task
 - `PUT /api/v1/tasks/:id` - Update a task
 - `PATCH /api/v1/tasks/:id/status` - Update task status only
+- `POST /api/v1/tasks/:id/assign` - Assign a task to a user by email (see below)
 - `DELETE /api/v1/tasks/:id` - Delete a task
+
+### List Overdue Tasks
+`GET /api/v1/tasks/overdue`
+
+Returns tasks whose `due_date` is set and strictly before the current time and whose status is not terminal (`pending`, `in_progress` and `on_hold` qualify; `completed` and `cancelled` never do). Tasks without a `due_date` are never overdue. Results are ordered by `due_date` ascending (oldest first), with ties broken by `created_at` and then `id`.
+
+Pagination works exactly like `GET /api/v1/tasks`:
+- `page_size` - Number of tasks per page, default `20`, allowed `1`-`100`
+- `page_token` - Offset token taken from a previous response's `next_page_token`
+
+The response has the same shape as `GET /api/v1/tasks`: `tasks`, `next_page_token` (omitted on the last page) and `total_count` (total number of overdue tasks).
+
+Status codes:
+- `200 OK` - Page of overdue tasks
+- `400 Bad Request` - `VALIDATION_ERROR` when `page_size` is outside `1`-`100`
+
+### Assign a Task
+`POST /api/v1/tasks/:id/assign`
+
+Request body:
+```json
+{
+  "assigned_to": "user@example.com"
+}
+```
+
+`assigned_to` is required and must be a valid email address. On success the task's `assigned_to` and `updated_at` are updated and the updated task is returned. Assigning a task to the same email again succeeds, and tasks in any status (including `completed` and `cancelled`) can be assigned.
+
+After each successful assignment an assignment notification is sent once with a snapshot of the updated task. By default notifications are written to the server log (`LogNotifier`); other mechanisms can be plugged in by implementing the `services.Notifier` interface and creating the service with `services.NewTaskServiceWithNotifier`. A failed notification is logged and does not change the HTTP response.
+
+Status codes:
+- `200 OK` - Task assigned; body is the updated task
+- `400 Bad Request` - `VALIDATION_ERROR` for a missing, empty or malformed email, or a malformed JSON body
+- `404 Not Found` - `NOT_FOUND` when no task has the given id
 
 ## Task Model
 
@@ -137,6 +190,23 @@ curl http://localhost:8080/api/v1/tasks?page_size=10&sort_order=priority_desc
 curl -X PATCH http://localhost:8080/api/v1/tasks/{id}/status \
   -H "Content-Type: application/json" \
   -d '{"status": "in_progress"}'
+```
+
+### List Overdue Tasks
+```bash
+# First page (default page size 20)
+curl http://localhost:8080/api/v1/tasks/overdue
+
+# Smaller pages; pass next_page_token from the previous response to continue
+curl "http://localhost:8080/api/v1/tasks/overdue?page_size=5"
+curl "http://localhost:8080/api/v1/tasks/overdue?page_size=5&page_token=5"
+```
+
+### Assign a Task
+```bash
+curl -X POST http://localhost:8080/api/v1/tasks/{id}/assign \
+  -H "Content-Type: application/json" \
+  -d '{"assigned_to": "user@example.com"}'
 ```
 
 ### Delete a Task

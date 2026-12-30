@@ -2,6 +2,7 @@ package services
 
 import (
 	"fmt"
+	"log"
 	"sort"
 	"strconv"
 	"strings"
@@ -14,14 +15,27 @@ import (
 
 // TaskService provides task management operations
 type TaskService struct {
-	mu    sync.RWMutex
-	tasks map[string]*models.Task
+	mu       sync.RWMutex
+	tasks    map[string]*models.Task
+	now      func() time.Time
+	notifier Notifier
 }
 
 // NewTaskService creates a new task service instance
 func NewTaskService() *TaskService {
+	return NewTaskServiceWithNotifier(LogNotifier{})
+}
+
+// NewTaskServiceWithNotifier creates a new task service instance that sends
+// assignment notifications through n. A nil n falls back to LogNotifier.
+func NewTaskServiceWithNotifier(n Notifier) *TaskService {
+	if n == nil {
+		n = LogNotifier{}
+	}
 	s := &TaskService{
-		tasks: make(map[string]*models.Task),
+		tasks:    make(map[string]*models.Task),
+		now:      time.Now,
+		notifier: n,
 	}
 	s.initializeSampleData()
 	return s
@@ -67,8 +81,45 @@ func (s *TaskService) ListTasks(query models.ListTasksQuery) (*models.ListTasksR
 	s.sortTasks(tasks, query.SortOrder)
 
 	// Apply pagination
+	return paginateTasks(tasks, query.PageSize, query.PageToken), nil
+}
+
+// ListOverdueTasks returns a paginated list of non-terminal tasks whose due date
+// is strictly before now, ordered by due date (then created_at, then id)
+func (s *TaskService) ListOverdueTasks(query models.OverdueTasksQuery) (*models.ListTasksResponse, error) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+
+	now := s.now()
+	var tasks []*models.Task
+	for _, task := range s.tasks {
+		if task.DueDate == nil || !task.DueDate.Before(now) {
+			continue
+		}
+		if task.Status == models.TaskStatusCompleted || task.Status == models.TaskStatusCancelled {
+			continue
+		}
+		tasks = append(tasks, task)
+	}
+
+	sort.Slice(tasks, func(i, j int) bool {
+		a, b := tasks[i], tasks[j]
+		if !a.DueDate.Equal(*b.DueDate) {
+			return a.DueDate.Before(*b.DueDate)
+		}
+		if !a.CreatedAt.Equal(b.CreatedAt) {
+			return a.CreatedAt.Before(b.CreatedAt)
+		}
+		return a.ID < b.ID
+	})
+
+	return paginateTasks(tasks, query.PageSize, query.PageToken), nil
+}
+
+// paginateTasks applies offset-token pagination to an already filtered and
+// sorted task list and returns value copies of the requested page
+func paginateTasks(tasks []*models.Task, pageSize int, pageToken string) *models.ListTasksResponse {
 	totalCount := len(tasks)
-	pageSize := query.PageSize
 	if pageSize <= 0 {
 		pageSize = 20
 	}
@@ -77,8 +128,8 @@ func (s *TaskService) ListTasks(query models.ListTasksQuery) (*models.ListTasksR
 	}
 
 	startIndex := 0
-	if query.PageToken != "" {
-		if idx, err := strconv.Atoi(query.PageToken); err == nil {
+	if pageToken != "" {
+		if idx, err := strconv.Atoi(pageToken); err == nil {
 			startIndex = idx
 		}
 	}
@@ -104,7 +155,7 @@ func (s *TaskService) ListTasks(query models.ListTasksQuery) (*models.ListTasksR
 		Tasks:         paginatedTasks,
 		NextPageToken: nextPageToken,
 		TotalCount:    totalCount,
-	}, nil
+	}
 }
 
 // GetTask retrieves a task by ID
@@ -206,6 +257,30 @@ func (s *TaskService) UpdateTask(id string, req models.UpdateTaskRequest) (*mode
 
 	task.UpdatedAt = time.Now()
 	return task, nil
+}
+
+// AssignTask assigns a task to the given email address and sends an assignment
+// notification. Notification errors are logged and do not fail the assignment.
+func (s *TaskService) AssignTask(id, email string) (*models.Task, error) {
+	s.mu.Lock()
+	task, exists := s.tasks[id]
+	if !exists {
+		s.mu.Unlock()
+		return nil, fmt.Errorf("task with ID %s not found", id)
+	}
+
+	assignee := email
+	task.AssignedTo = &assignee
+	task.UpdatedAt = s.now()
+	snapshot := *task
+	s.mu.Unlock()
+
+	// Notify outside the lock so no I/O happens while holding it
+	if err := s.notifier.NotifyTaskAssigned(snapshot); err != nil {
+		log.Printf("failed to send assignment notification for task %s: %v", id, err)
+	}
+
+	return &snapshot, nil
 }
 
 // UpdateTaskStatus updates the status of a task
