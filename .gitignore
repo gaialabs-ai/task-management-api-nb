@@ -1,0 +1,20 @@
+# Go build output
+/src/rest-server
+/src/bin/
+*.exe
+*.test
+*.out
+coverage.*
+
+# Python (functional testing)
+.venv/
+venv/
+__pycache__/
+.pytest_cache/
+*.pyc
+*.pyo
+
+# Editors / OS
+.idea/
+.vscode/
+.DS_Store
