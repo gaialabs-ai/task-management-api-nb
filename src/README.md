@@ -54,7 +54,7 @@ PORT=3000 go run cmd/rest-server/main.go
 ## API Endpoints
 
 ### Health Check
-- `GET /health` - Server health status
+- `GET /health` - Server health status. Returns `200 OK` with the body `{"status":"ok"}`
 
 ### Tasks
 - `GET /api/v1/tasks` - List all tasks
