@@ -3,11 +3,7 @@ package server
 import (
 	"fmt"
 	"net/http"
-	"os"
-	"os/user"
-	"runtime"
 	"strings"
-	"time"
 
 	"github.com/cloudstreet-dev/REST-gRPC-in-33-Languages/code/go/internal/models"
 	"github.com/cloudstreet-dev/REST-gRPC-in-33-Languages/code/go/internal/services"
@@ -18,7 +14,6 @@ import (
 type Handler struct {
 	taskService    *services.TaskService
 	commentService *services.CommentService
-	startedAt      time.Time
 }
 
 // NewHandler creates a new handler instance
@@ -26,7 +21,6 @@ func NewHandler(taskService *services.TaskService) *Handler {
 	return &Handler{
 		taskService:    taskService,
 		commentService: services.NewCommentService(taskService),
-		startedAt:      time.Now(),
 	}
 }
 
@@ -58,29 +52,7 @@ func (h *Handler) RegisterRoutes(router *gin.Engine) {
 
 // healthCheck handles health check requests
 func (h *Handler) healthCheck(c *gin.Context) {
-	uptime := time.Since(h.startedAt).Round(time.Second).String()
-
-	processOwner := "unknown"
-	if u, err := user.Current(); err == nil {
-		processOwner = u.Username
-	}
-
-	hostname, _ := os.Hostname()
-	pid := os.Getpid()
-
-	c.JSON(http.StatusOK, gin.H{
-		"status":    "healthy",
-		"timestamp": time.Now().Format(time.RFC3339),
-		"service":   "task-api-go",
-		"version":   "1.1.0",
-		"process": gin.H{
-			"owner":    processOwner,
-			"hostname": hostname,
-			"pid":      pid,
-			"uptime":   uptime,
-			"go_version": runtime.Version(),
-		},
-	})
+	c.JSON(http.StatusOK, gin.H{"status": "ok"})
 }
 
 // listTasks handles GET /tasks
