@@ -3,6 +3,7 @@ package server
 import (
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"os"
 	"os/user"
@@ -77,10 +78,22 @@ func respondServiceError(c *gin.Context, err error) {
 		code = "CONFLICT"
 	}
 
+	respondError(c, status, code, err.Error(), err)
+}
+
+// respondError logs a handler failure and writes the standard error body.
+func respondError(c *gin.Context, status int, code, message string, err error) {
+	slog.Error("request failed",
+		"method", c.Request.Method,
+		"path", c.FullPath(),
+		"status", status,
+		"code", code,
+		"error", err,
+	)
 	c.JSON(status, models.ErrorResponse{
 		Error: models.ErrorDetail{
 			Code:    code,
-			Message: err.Error(),
+			Message: message,
 		},
 	})
 }
@@ -127,12 +140,7 @@ func (h *Handler) healthCheck(c *gin.Context) {
 func (h *Handler) listTasks(c *gin.Context) {
 	var query models.ListTasksQuery
 	if err := c.ShouldBindQuery(&query); err != nil {
-		c.JSON(http.StatusBadRequest, models.ErrorResponse{
-			Error: models.ErrorDetail{
-				Code:    "VALIDATION_ERROR",
-				Message: err.Error(),
-			},
-		})
+		respondError(c, http.StatusBadRequest, "VALIDATION_ERROR", err.Error(), err)
 		return
 	}
 
@@ -143,12 +151,7 @@ func (h *Handler) listTasks(c *gin.Context) {
 
 	response, err := h.taskService.ListTasks(query)
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, models.ErrorResponse{
-			Error: models.ErrorDetail{
-				Code:    "INTERNAL_ERROR",
-				Message: err.Error(),
-			},
-		})
+		respondError(c, http.StatusInternalServerError, "INTERNAL_ERROR", err.Error(), err)
 		return
 	}
 
@@ -159,12 +162,7 @@ func (h *Handler) listTasks(c *gin.Context) {
 func (h *Handler) searchTasks(c *gin.Context) {
 	var query models.SearchTasksQuery
 	if err := c.ShouldBindQuery(&query); err != nil {
-		c.JSON(http.StatusBadRequest, models.ErrorResponse{
-			Error: models.ErrorDetail{
-				Code:    "VALIDATION_ERROR",
-				Message: "Query parameter 'q' is required",
-			},
-		})
+		respondError(c, http.StatusBadRequest, "VALIDATION_ERROR", "Query parameter 'q' is required", err)
 		return
 	}
 
@@ -199,23 +197,13 @@ func (h *Handler) getTask(c *gin.Context) {
 func (h *Handler) createTask(c *gin.Context) {
 	var req models.CreateTaskRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
-		c.JSON(http.StatusBadRequest, models.ErrorResponse{
-			Error: models.ErrorDetail{
-				Code:    "VALIDATION_ERROR",
-				Message: err.Error(),
-			},
-		})
+		respondError(c, http.StatusBadRequest, "VALIDATION_ERROR", err.Error(), err)
 		return
 	}
 
 	task, err := h.taskService.CreateTask(req)
 	if err != nil {
-		c.JSON(http.StatusBadRequest, models.ErrorResponse{
-			Error: models.ErrorDetail{
-				Code:    "VALIDATION_ERROR",
-				Message: err.Error(),
-			},
-		})
+		respondError(c, http.StatusBadRequest, "VALIDATION_ERROR", err.Error(), err)
 		return
 	}
 
@@ -229,12 +217,7 @@ func (h *Handler) updateTask(c *gin.Context) {
 
 	var req models.UpdateTaskRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
-		c.JSON(http.StatusBadRequest, models.ErrorResponse{
-			Error: models.ErrorDetail{
-				Code:    "VALIDATION_ERROR",
-				Message: err.Error(),
-			},
-		})
+		respondError(c, http.StatusBadRequest, "VALIDATION_ERROR", err.Error(), err)
 		return
 	}
 
@@ -253,22 +236,13 @@ func (h *Handler) updateTaskStatus(c *gin.Context) {
 
 	var req models.UpdateTaskStatusRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
-		c.JSON(http.StatusBadRequest, models.ErrorResponse{
-			Error: models.ErrorDetail{
-				Code:    "VALIDATION_ERROR",
-				Message: err.Error(),
-			},
-		})
+		respondError(c, http.StatusBadRequest, "VALIDATION_ERROR", err.Error(), err)
 		return
 	}
 
 	if !req.Status.IsValid() {
-		c.JSON(http.StatusBadRequest, models.ErrorResponse{
-			Error: models.ErrorDetail{
-				Code:    "VALIDATION_ERROR",
-				Message: fmt.Sprintf("invalid status: %s", req.Status),
-			},
-		})
+		msg := fmt.Sprintf("invalid status: %s", req.Status)
+		respondError(c, http.StatusBadRequest, "VALIDATION_ERROR", msg, errors.New(msg))
 		return
 	}
 
@@ -313,12 +287,7 @@ func (h *Handler) addComment(c *gin.Context) {
 
 	var req models.CreateCommentRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
-		c.JSON(http.StatusBadRequest, models.ErrorResponse{
-			Error: models.ErrorDetail{
-				Code:    "VALIDATION_ERROR",
-				Message: err.Error(),
-			},
-		})
+		respondError(c, http.StatusBadRequest, "VALIDATION_ERROR", err.Error(), err)
 		return
 	}
 
