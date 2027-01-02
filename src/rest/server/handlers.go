@@ -207,7 +207,7 @@ func (h *Handler) createTask(c *gin.Context) {
 
 	task, err := h.taskService.CreateTask(req)
 	if err != nil {
-		respondError(c, http.StatusBadRequest, "VALIDATION_ERROR", err.Error(), err)
+		respondServiceError(c, err)
 		return
 	}
 
