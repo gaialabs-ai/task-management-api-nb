@@ -32,6 +32,9 @@ func NewHandler(taskService *services.TaskService) *Handler {
 
 // RegisterRoutes registers all API routes
 func (h *Handler) RegisterRoutes(router *gin.Engine) {
+	// Web UI
+	router.GET("/", h.serveUI)
+
 	// Health check
 	router.GET("/health", h.healthCheck)
 
