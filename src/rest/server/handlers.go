@@ -162,7 +162,11 @@ func (h *Handler) listTasks(c *gin.Context) {
 func (h *Handler) searchTasks(c *gin.Context) {
 	var query models.SearchTasksQuery
 	if err := c.ShouldBindQuery(&query); err != nil {
-		respondError(c, http.StatusBadRequest, "VALIDATION_ERROR", "Query parameter 'q' is required", err)
+		msg := err.Error()
+		if c.Query("q") == "" {
+			msg = "Query parameter 'q' is required"
+		}
+		respondError(c, http.StatusBadRequest, "VALIDATION_ERROR", msg, err)
 		return
 	}
 

@@ -237,3 +237,26 @@ func TestUpdateEndpointsErrorMapping(t *testing.T) {
 		})
 	}
 }
+
+func TestSearchBindingErrorMessage(t *testing.T) {
+	const missingQ = "Query parameter 'q' is required"
+	engine, _ := newTestEngine(t)
+
+	w := do(engine, http.MethodGet, "/api/v1/tasks/search?q=go&include_archived=yes", "")
+	if w.Code != http.StatusBadRequest || errorCode(t, w) != "VALIDATION_ERROR" || strings.Contains(w.Body.String(), missingQ) {
+		t.Fatalf("invalid include_archived: got %d %s", w.Code, w.Body.String())
+	}
+
+	w = do(engine, http.MethodGet, "/api/v1/tasks/search", "")
+	var resp models.ErrorResponse
+	if err := json.Unmarshal(w.Body.Bytes(), &resp); err != nil {
+		t.Fatal(err)
+	}
+	if w.Code != http.StatusBadRequest || resp.Error.Message != missingQ {
+		t.Fatalf("missing q: got %d %s", w.Code, w.Body.String())
+	}
+
+	if w = do(engine, http.MethodGet, "/api/v1/tasks/search?q=go&include_archived=true", ""); w.Code != http.StatusOK {
+		t.Fatalf("include_archived=true: got %d %s", w.Code, w.Body.String())
+	}
+}
