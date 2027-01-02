@@ -1,6 +1,7 @@
 package services
 
 import (
+	"encoding/json"
 	"errors"
 	"sync"
 	"testing"
@@ -142,10 +143,21 @@ func TestArchiveTaskConcurrent(t *testing.T) {
 	task := newTask(t, s, models.TaskStatusCompleted)
 	var wg sync.WaitGroup
 	for i := 0; i < 20; i++ {
-		wg.Add(1)
+		wg.Add(2)
 		go func() {
 			defer wg.Done()
-			if _, err := s.ArchiveTask(task.ID); err != nil {
+			got, err := s.ArchiveTask(task.ID)
+			if err != nil {
+				t.Error(err)
+				return
+			}
+			if _, err := json.Marshal(got); err != nil {
+				t.Error(err)
+			}
+		}()
+		go func() {
+			defer wg.Done()
+			if _, err := s.UpdateTaskStatus(task.ID, models.TaskStatusCompleted); err != nil {
 				t.Error(err)
 			}
 		}()

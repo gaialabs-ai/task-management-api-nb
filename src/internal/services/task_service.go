@@ -227,7 +227,8 @@ func (s *TaskService) ArchiveTask(id string) (*models.Task, error) {
 		return nil, newError(ErrTaskNotFound, "task with ID %s not found", id)
 	}
 	if task.Archived {
-		return task, nil
+		snapshot := *task
+		return &snapshot, nil
 	}
 	if task.Status != models.TaskStatusCompleted && task.Status != models.TaskStatusCancelled {
 		return nil, fmt.Errorf("task with ID %s has status %q: %w", id, task.Status, ErrTaskNotArchivable)
@@ -238,7 +239,8 @@ func (s *TaskService) ArchiveTask(id string) (*models.Task, error) {
 	task.ArchivedAt = &now
 	task.UpdatedAt = now
 	slog.Info("task archived", "task_id", id)
-	return task, nil
+	snapshot := *task
+	return &snapshot, nil
 }
 
 // GetStats returns aggregate counts of tasks grouped by status and priority.
