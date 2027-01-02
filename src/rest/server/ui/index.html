@@ -1,0 +1,316 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Tasks</title>
+  <link rel="icon" href="data:,">
+  <style>
+    body {
+      max-width: 44rem;
+      margin: 0 auto;
+      padding: 1rem;
+      font-family: system-ui, sans-serif;
+      line-height: 1.4;
+      color: #1f2328;
+    }
+    fieldset {
+      display: grid;
+      gap: 0.25rem;
+      border: 1px solid #d0d7de;
+      border-radius: 6px;
+    }
+    input, textarea, select, button {
+      font: inherit;
+    }
+    fieldset button {
+      justify-self: start;
+      margin-top: 0.5rem;
+    }
+    #show-archived-label {
+      display: block;
+      margin: 1rem 0;
+    }
+    #error-message {
+      padding: 0.5rem 0.75rem;
+      border: 1px solid #cf222e;
+      border-radius: 6px;
+      background: #ffebe9;
+      color: #82071e;
+      overflow-wrap: anywhere;
+    }
+    #task-list {
+      padding: 0;
+      list-style: none;
+    }
+    #task-list li {
+      margin-bottom: 0.75rem;
+      padding: 0.75rem;
+      border: 1px solid #d0d7de;
+      border-radius: 6px;
+      overflow-wrap: anywhere;
+    }
+    #task-list h3, #task-list p {
+      margin: 0 0 0.5rem;
+    }
+    .description {
+      white-space: pre-wrap;
+    }
+    .details, .controls {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 0.75rem;
+    }
+    .details {
+      color: #59636e;
+    }
+    .archived {
+      padding: 0 0.5rem;
+      border-radius: 1rem;
+      background: #eaeef2;
+    }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>Tasks</h1>
+
+    <form id="create-form">
+      <fieldset id="create-fields">
+        <legend>New task</legend>
+        <label for="task-title">Title</label>
+        <input id="task-title" name="title" type="text" required autocomplete="off">
+        <label for="task-description">Description</label>
+        <textarea id="task-description" name="description" rows="3"></textarea>
+        <label for="task-priority">Priority</label>
+        <select id="task-priority" name="priority">
+          <option value="low">low</option>
+          <option value="medium" selected>medium</option>
+          <option value="high">high</option>
+          <option value="critical">critical</option>
+        </select>
+        <button id="create-button" type="submit">Create task</button>
+      </fieldset>
+    </form>
+
+    <label id="show-archived-label">
+      <input id="show-archived" type="checkbox">
+      Show archived
+    </label>
+
+    <p id="error-message" role="alert" hidden></p>
+    <ul id="task-list"></ul>
+    <p id="empty-message" hidden>No tasks</p>
+    <button id="load-more" type="button" hidden>Load more</button>
+  </main>
+
+  <script>
+    'use strict';
+
+    const TASKS_URL = '/api/v1/tasks';
+    const STATUSES = ['pending', 'in_progress', 'on_hold', 'completed', 'cancelled'];
+    const NETWORK_ERROR = 'Network error: could not reach the server.';
+    const RESPONSE_ERROR = 'Unexpected response from the server.';
+
+    const createForm = document.getElementById('create-form');
+    const createFields = document.getElementById('create-fields');
+    const showArchived = document.getElementById('show-archived');
+    const errorMessage = document.getElementById('error-message');
+    const taskList = document.getElementById('task-list');
+    const emptyMessage = document.getElementById('empty-message');
+    const loadMore = document.getElementById('load-more');
+
+    // Only the response to the latest list request is rendered.
+    let latestRequest = 0;
+    let nextPageToken = '';
+
+    function showError(message) {
+      errorMessage.textContent = message;
+      errorMessage.hidden = false;
+    }
+
+    // Called when the user starts an action, never by the reload that follows it.
+    function clearError() {
+      errorMessage.textContent = '';
+      errorMessage.hidden = true;
+    }
+
+    function isTask(data) {
+      return typeof data?.id === 'string' && (data.tags == null || Array.isArray(data.tags));
+    }
+
+    // The API sends "tasks": null for an empty list.
+    function isTaskList(data) {
+      return data?.tasks === null || (Array.isArray(data?.tasks) && data.tasks.every(isTask));
+    }
+
+    // Resolves with the parsed body, or throws an Error whose message can be shown.
+    async function api(method, url, isExpected, body) {
+      const options = { method };
+      if (body) {
+        options.headers = { 'Content-Type': 'application/json' };
+        options.body = JSON.stringify(body);
+      }
+      let response;
+      try {
+        response = await fetch(url, options);
+      } catch {
+        throw new Error(NETWORK_ERROR);
+      }
+      let data;
+      try {
+        data = await response.json();
+      } catch {
+        throw new Error(RESPONSE_ERROR);
+      }
+      if (!response.ok) {
+        throw new Error(data?.error?.message || RESPONSE_ERROR);
+      }
+      if (!isExpected(data)) {
+        throw new Error(RESPONSE_ERROR);
+      }
+      return data;
+    }
+
+    function element(tag, text, className) {
+      const node = document.createElement(tag);
+      if (text !== undefined) node.textContent = text;
+      if (className) node.className = className;
+      return node;
+    }
+
+    // Saves a change to one task, then reloads. The row is locked meanwhile.
+    async function changeTask(row, method, url, body, onFailure) {
+      const controls = row.querySelectorAll('select, button');
+      clearError();
+      controls.forEach((control) => { control.disabled = true; });
+      try {
+        await api(method, url, isTask, body);
+        reloadList();
+      } catch (error) {
+        onFailure?.();
+        controls.forEach((control) => { control.disabled = false; });
+        showError(error.message);
+      }
+    }
+
+    function statusControl(task, row, taskUrl) {
+      const label = element('label', 'Status ');
+      const select = element('select');
+      for (const status of STATUSES) {
+        select.add(new Option(status, status));
+      }
+      select.value = task.status;
+      select.addEventListener('change', () => {
+        changeTask(row, 'PATCH', taskUrl + '/status', { status: select.value }, () => {
+          select.value = task.status;
+        });
+      });
+      label.append(select);
+      return label;
+    }
+
+    function taskRow(task) {
+      const row = element('li');
+      const details = element('p', undefined, 'details');
+      details.append(element('span', 'Priority: ' + task.priority));
+      if (task.tags?.length) {
+        details.append(element('span', 'Tags: ' + task.tags.join(', ')));
+      }
+      if (task.archived) {
+        details.append(element('span', 'archived', 'archived'));
+      }
+
+      // Archived tasks are read-only.
+      const controls = element('div', undefined, 'controls');
+      if (task.archived) {
+        controls.append(element('span', 'Status: ' + task.status));
+      } else {
+        const taskUrl = TASKS_URL + '/' + encodeURIComponent(task.id);
+        controls.append(statusControl(task, row, taskUrl));
+        if (task.status === 'completed' || task.status === 'cancelled') {
+          const archive = element('button', 'Archive');
+          archive.type = 'button';
+          archive.addEventListener('click', () => {
+            changeTask(row, 'POST', taskUrl + '/archive');
+          });
+          controls.append(archive);
+        }
+      }
+
+      row.append(
+        element('h3', task.title),
+        element('p', task.description, 'description'),
+        details,
+        controls,
+      );
+      return row;
+    }
+
+    async function loadPage(pageToken) {
+      const request = ++latestRequest;
+      // Without sort_order the order is random, which breaks paging.
+      const params = new URLSearchParams({ sort_order: 'created_at_desc' });
+      if (showArchived.checked) params.set('include_archived', 'true');
+      if (pageToken) params.set('page_token', pageToken);
+      try {
+        const data = await api('GET', TASKS_URL + '?' + params, isTaskList);
+        if (request !== latestRequest) return;
+        taskList.append(...(data.tasks || []).map(taskRow));
+        nextPageToken = data.next_page_token || '';
+        loadMore.hidden = !nextPageToken;
+        emptyMessage.hidden = taskList.children.length > 0;
+      } catch (error) {
+        if (request !== latestRequest) return;
+        showError(error.message);
+      }
+      loadMore.disabled = false;
+    }
+
+    // Starts again from page one, dropping the old rows and page token.
+    function reloadList() {
+      nextPageToken = '';
+      loadMore.hidden = true;
+      emptyMessage.hidden = true;
+      taskList.replaceChildren();
+      loadPage('');
+    }
+
+    createForm.addEventListener('submit', async (event) => {
+      event.preventDefault();
+      if (createFields.disabled) return;
+      const fields = createForm.elements;
+      const task = {
+        title: fields.title.value,
+        description: fields.description.value,
+        priority: fields.priority.value,
+      };
+      clearError();
+      createFields.disabled = true;
+      try {
+        await api('POST', TASKS_URL, isTask, task);
+        createForm.reset();
+        reloadList();
+      } catch (error) {
+        showError(error.message);
+      } finally {
+        createFields.disabled = false;
+      }
+    });
+
+    showArchived.addEventListener('change', () => {
+      clearError();
+      reloadList();
+    });
+
+    loadMore.addEventListener('click', () => {
+      clearError();
+      loadMore.disabled = true;
+      loadPage(nextPageToken);
+    });
+
+    reloadList();
+  </script>
+</body>
+</html>

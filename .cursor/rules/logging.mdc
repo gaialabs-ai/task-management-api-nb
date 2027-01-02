@@ -1,0 +1,8 @@
+---
+description: Logging rules for this repository
+globs: src/**/*.go
+alwaysApply: true
+---
+
+- Log with log/slog only.
+- Never log secrets or tokens.

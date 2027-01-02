@@ -16,7 +16,10 @@ A task management REST API built with Go and the Gin framework. This implementat
 │       └── task_service.go
 ├── rest/                   # REST API implementation
 │   └── server/            # HTTP handlers and routing
-│       └── handlers.go
+│       ├── handlers.go
+│       ├── ui.go           # Serves the embedded web UI
+│       └── ui/
+│           └── index.html  # Web UI page
 ├── go.mod                  # Go module definition
 └── README.md
 ```
@@ -51,18 +54,28 @@ The server reads the port from the `PORT` environment variable. If not set, it d
 PORT=3000 go run cmd/rest-server/main.go
 ```
 
+## Web UI
+
+With the server running, open `http://localhost:8080/` (or the port set in `PORT`) in a browser. The page lists tasks newest first, and lets you create a task, change its status, archive a completed or cancelled task, and show archived tasks.
+
 ## API Endpoints
+
+### Web UI
+- `GET /` - Single-page web UI (HTML, no query params)
 
 ### Health Check
 - `GET /health` - Server health status
 
 ### Tasks
 - `GET /api/v1/tasks` - List all tasks
-  - Query params: `page_size`, `page_token`, `status`, `assigned_to`, `tags`, `sort_order`
+  - Query params: `page_size`, `page_token`, `status`, `assigned_to`, `tags`, `sort_order`, `include_archived` (default `false`; archived tasks are hidden unless `true`)
+- `GET /api/v1/tasks/search` - Search tasks by title, description and tags
+  - Query params: `q` (required), `page_size`, `include_archived` (default `false`)
 - `GET /api/v1/tasks/:id` - Get a specific task
 - `POST /api/v1/tasks` - Create a new task
 - `PUT /api/v1/tasks/:id` - Update a task
 - `PATCH /api/v1/tasks/:id/status` - Update task status only
+- `POST /api/v1/tasks/:id/archive` - Archive a completed or cancelled task (idempotent: `200` if already archived; `409 CONFLICT` for open statuses; `404 NOT_FOUND` if unknown)
 - `DELETE /api/v1/tasks/:id` - Delete a task
 
 ## Task Model
@@ -94,7 +107,9 @@ PORT=3000 go run cmd/rest-server/main.go
   "created_at": "timestamp",
   "updated_at": "timestamp",
   "due_date": "timestamp (optional)",
-  "completed_at": "timestamp (optional)"
+  "completed_at": "timestamp (optional)",
+  "archived": "boolean",
+  "archived_at": "timestamp, UTC (optional)"
 }
 ```
 
@@ -154,6 +169,7 @@ curl -X DELETE http://localhost:8080/api/v1/tasks/{id}
 - `204 No Content` - Successful DELETE request
 - `400 Bad Request` - Validation error or invalid input
 - `404 Not Found` - Resource not found
+- `409 Conflict` - Task cannot be archived in its current status
 - `500 Internal Server Error` - Server error
 
 ## Error Response Format
@@ -170,4 +186,5 @@ curl -X DELETE http://localhost:8080/api/v1/tasks/{id}
 Common error codes:
 - `VALIDATION_ERROR` - Invalid input data
 - `NOT_FOUND` - Resource not found
+- `CONFLICT` - Operation not allowed in the current state
 - `INTERNAL_ERROR` - Server error

@@ -2,6 +2,7 @@ package services
 
 import (
 	"fmt"
+	"log/slog"
 	"sort"
 	"strconv"
 	"strings"
@@ -114,7 +115,7 @@ func (s *TaskService) GetTask(id string) (*models.Task, error) {
 
 	task, exists := s.tasks[id]
 	if !exists {
-		return nil, fmt.Errorf("task with ID %s not found", id)
+		return nil, errTaskNotFound(id)
 	}
 
 	return task, nil
@@ -147,7 +148,7 @@ func (s *TaskService) CreateTask(req models.CreateTaskRequest) (*models.Task, er
 
 	// Validate priority
 	if !task.Priority.IsValid() {
-		return nil, fmt.Errorf("invalid priority: %s", task.Priority)
+		return nil, newError(ErrInvalidInput, "invalid priority: %s", task.Priority)
 	}
 
 	// Initialize empty tags slice if nil
@@ -166,7 +167,7 @@ func (s *TaskService) UpdateTask(id string, req models.UpdateTaskRequest) (*mode
 
 	task, exists := s.tasks[id]
 	if !exists {
-		return nil, fmt.Errorf("task with ID %s not found", id)
+		return nil, errTaskNotFound(id)
 	}
 
 	// Update fields if provided
@@ -178,10 +179,10 @@ func (s *TaskService) UpdateTask(id string, req models.UpdateTaskRequest) (*mode
 	}
 	if req.Status != nil {
 		if !req.Status.IsValid() {
-			return nil, fmt.Errorf("invalid status: %s", *req.Status)
+			return nil, newError(ErrInvalidInput, "invalid status: %s", *req.Status)
 		}
 		task.Status = *req.Status
-		
+
 		// Set completed time if status changes to completed
 		if task.Status == models.TaskStatusCompleted && task.CompletedAt == nil {
 			now := time.Now()
@@ -190,7 +191,7 @@ func (s *TaskService) UpdateTask(id string, req models.UpdateTaskRequest) (*mode
 	}
 	if req.Priority != nil {
 		if !req.Priority.IsValid() {
-			return nil, fmt.Errorf("invalid priority: %s", *req.Priority)
+			return nil, newError(ErrInvalidInput, "invalid priority: %s", *req.Priority)
 		}
 		task.Priority = *req.Priority
 	}
@@ -213,6 +214,33 @@ func (s *TaskService) UpdateTaskStatus(id string, status models.TaskStatus) (*mo
 	return s.UpdateTask(id, models.UpdateTaskRequest{
 		Status: &status,
 	})
+}
+
+// ArchiveTask archives a completed or cancelled task. Archiving an already
+// archived task is a no-op that returns the task unchanged.
+func (s *TaskService) ArchiveTask(id string) (*models.Task, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	task, exists := s.tasks[id]
+	if !exists {
+		return nil, errTaskNotFound(id)
+	}
+	if task.Archived {
+		snapshot := *task
+		return &snapshot, nil
+	}
+	if task.Status != models.TaskStatusCompleted && task.Status != models.TaskStatusCancelled {
+		return nil, fmt.Errorf("task with ID %s has status %q: %w", id, task.Status, ErrTaskNotArchivable)
+	}
+
+	now := time.Now().UTC()
+	task.Archived = true
+	task.ArchivedAt = &now
+	task.UpdatedAt = now
+	slog.Info("task archived", "task_id", id)
+	snapshot := *task
+	return &snapshot, nil
 }
 
 // GetStats returns aggregate counts of tasks grouped by status and priority.
@@ -262,6 +290,9 @@ func (s *TaskService) SearchTasks(query models.SearchTasksQuery) *models.SearchT
 
 	var matches []scored
 	for _, task := range s.tasks {
+		if task.Archived && !query.IncludeArchived {
+			continue
+		}
 		score := 0
 		if strings.Contains(strings.ToLower(task.Title), q) {
 			score += 3
@@ -310,7 +341,7 @@ func (s *TaskService) DeleteTask(id string) error {
 	defer s.mu.Unlock()
 
 	if _, exists := s.tasks[id]; !exists {
-		return fmt.Errorf("task with ID %s not found", id)
+		return errTaskNotFound(id)
 	}
 
 	delete(s.tasks, id)
@@ -322,6 +353,11 @@ func (s *TaskService) filterTasks(tasks []*models.Task, query models.ListTasksQu
 	var filtered []*models.Task
 
 	for _, task := range tasks {
+		// Hide archived tasks unless requested
+		if task.Archived && !query.IncludeArchived {
+			continue
+		}
+
 		// Filter by status
 		if query.Status != "" && task.Status != query.Status {
 			continue

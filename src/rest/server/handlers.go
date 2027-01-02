@@ -1,12 +1,13 @@
 package server
 
 import (
+	"errors"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"os"
 	"os/user"
 	"runtime"
-	"strings"
 	"time"
 
 	"github.com/cloudstreet-dev/REST-gRPC-in-33-Languages/code/go/internal/models"
@@ -32,6 +33,9 @@ func NewHandler(taskService *services.TaskService) *Handler {
 
 // RegisterRoutes registers all API routes
 func (h *Handler) RegisterRoutes(router *gin.Engine) {
+	// Web UI
+	router.GET("/", h.serveUI)
+
 	// Health check
 	router.GET("/health", h.healthCheck)
 
@@ -47,6 +51,7 @@ func (h *Handler) RegisterRoutes(router *gin.Engine) {
 			tasks.POST("", h.createTask)
 			tasks.PUT("/:id", h.updateTask)
 			tasks.PATCH("/:id/status", h.updateTaskStatus)
+			tasks.POST("/:id/archive", h.archiveTask)
 			tasks.DELETE("/:id", h.deleteTask)
 
 			tasks.GET("/:id/comments", h.listComments)
@@ -54,6 +59,54 @@ func (h *Handler) RegisterRoutes(router *gin.Engine) {
 			tasks.DELETE("/:id/comments/:commentId", h.deleteComment)
 		}
 	}
+}
+
+// respondServiceError maps a service error to an HTTP status and error code.
+func respondServiceError(c *gin.Context, err error) {
+	status := http.StatusInternalServerError
+	code := "INTERNAL_ERROR"
+
+	switch {
+	case errors.Is(err, services.ErrTaskNotFound), errors.Is(err, services.ErrCommentNotFound):
+		status = http.StatusNotFound
+		code = "NOT_FOUND"
+	case errors.Is(err, services.ErrInvalidInput):
+		status = http.StatusBadRequest
+		code = "VALIDATION_ERROR"
+	case errors.Is(err, services.ErrTaskNotArchivable):
+		status = http.StatusConflict
+		code = "CONFLICT"
+	}
+
+	respondError(c, status, code, err.Error(), err)
+}
+
+// respondError logs a handler failure and writes the standard error body.
+func respondError(c *gin.Context, status int, code, message string, err error) {
+	slog.Error("request failed",
+		"method", c.Request.Method,
+		"path", c.FullPath(),
+		"status", status,
+		"code", code,
+		"error", err,
+	)
+	c.JSON(status, models.ErrorResponse{
+		Error: models.ErrorDetail{
+			Code:    code,
+			Message: message,
+		},
+	})
+}
+
+// archiveTask handles POST /tasks/:id/archive
+func (h *Handler) archiveTask(c *gin.Context) {
+	task, err := h.taskService.ArchiveTask(c.Param("id"))
+	if err != nil {
+		respondServiceError(c, err)
+		return
+	}
+
+	c.JSON(http.StatusOK, task)
 }
 
 // healthCheck handles health check requests
@@ -74,10 +127,10 @@ func (h *Handler) healthCheck(c *gin.Context) {
 		"service":   "task-api-go",
 		"version":   "1.1.0",
 		"process": gin.H{
-			"owner":    processOwner,
-			"hostname": hostname,
-			"pid":      pid,
-			"uptime":   uptime,
+			"owner":      processOwner,
+			"hostname":   hostname,
+			"pid":        pid,
+			"uptime":     uptime,
 			"go_version": runtime.Version(),
 		},
 	})
@@ -87,12 +140,7 @@ func (h *Handler) healthCheck(c *gin.Context) {
 func (h *Handler) listTasks(c *gin.Context) {
 	var query models.ListTasksQuery
 	if err := c.ShouldBindQuery(&query); err != nil {
-		c.JSON(http.StatusBadRequest, models.ErrorResponse{
-			Error: models.ErrorDetail{
-				Code:    "VALIDATION_ERROR",
-				Message: err.Error(),
-			},
-		})
+		respondError(c, http.StatusBadRequest, "VALIDATION_ERROR", err.Error(), err)
 		return
 	}
 
@@ -103,12 +151,7 @@ func (h *Handler) listTasks(c *gin.Context) {
 
 	response, err := h.taskService.ListTasks(query)
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, models.ErrorResponse{
-			Error: models.ErrorDetail{
-				Code:    "INTERNAL_ERROR",
-				Message: err.Error(),
-			},
-		})
+		respondError(c, http.StatusInternalServerError, "INTERNAL_ERROR", err.Error(), err)
 		return
 	}
 
@@ -119,12 +162,11 @@ func (h *Handler) listTasks(c *gin.Context) {
 func (h *Handler) searchTasks(c *gin.Context) {
 	var query models.SearchTasksQuery
 	if err := c.ShouldBindQuery(&query); err != nil {
-		c.JSON(http.StatusBadRequest, models.ErrorResponse{
-			Error: models.ErrorDetail{
-				Code:    "VALIDATION_ERROR",
-				Message: "Query parameter 'q' is required",
-			},
-		})
+		msg := err.Error()
+		if c.Query("q") == "" {
+			msg = "Query parameter 'q' is required"
+		}
+		respondError(c, http.StatusBadRequest, "VALIDATION_ERROR", msg, err)
 		return
 	}
 
@@ -148,12 +190,7 @@ func (h *Handler) getTask(c *gin.Context) {
 
 	task, err := h.taskService.GetTask(id)
 	if err != nil {
-		c.JSON(http.StatusNotFound, models.ErrorResponse{
-			Error: models.ErrorDetail{
-				Code:    "NOT_FOUND",
-				Message: err.Error(),
-			},
-		})
+		respondServiceError(c, err)
 		return
 	}
 
@@ -164,23 +201,13 @@ func (h *Handler) getTask(c *gin.Context) {
 func (h *Handler) createTask(c *gin.Context) {
 	var req models.CreateTaskRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
-		c.JSON(http.StatusBadRequest, models.ErrorResponse{
-			Error: models.ErrorDetail{
-				Code:    "VALIDATION_ERROR",
-				Message: err.Error(),
-			},
-		})
+		respondError(c, http.StatusBadRequest, "VALIDATION_ERROR", err.Error(), err)
 		return
 	}
 
 	task, err := h.taskService.CreateTask(req)
 	if err != nil {
-		c.JSON(http.StatusBadRequest, models.ErrorResponse{
-			Error: models.ErrorDetail{
-				Code:    "VALIDATION_ERROR",
-				Message: err.Error(),
-			},
-		})
+		respondServiceError(c, err)
 		return
 	}
 
@@ -194,35 +221,13 @@ func (h *Handler) updateTask(c *gin.Context) {
 
 	var req models.UpdateTaskRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
-		c.JSON(http.StatusBadRequest, models.ErrorResponse{
-			Error: models.ErrorDetail{
-				Code:    "VALIDATION_ERROR",
-				Message: err.Error(),
-			},
-		})
+		respondError(c, http.StatusBadRequest, "VALIDATION_ERROR", err.Error(), err)
 		return
 	}
 
 	task, err := h.taskService.UpdateTask(id, req)
 	if err != nil {
-		status := http.StatusInternalServerError
-		code := "INTERNAL_ERROR"
-		
-		// Check if it's a not found error
-		if err.Error() == fmt.Sprintf("task with ID %s not found", id) {
-			status = http.StatusNotFound
-			code = "NOT_FOUND"
-		} else if strings.Contains(err.Error(), "invalid") {
-			status = http.StatusBadRequest
-			code = "VALIDATION_ERROR"
-		}
-
-		c.JSON(status, models.ErrorResponse{
-			Error: models.ErrorDetail{
-				Code:    code,
-				Message: err.Error(),
-			},
-		})
+		respondServiceError(c, err)
 		return
 	}
 
@@ -235,41 +240,19 @@ func (h *Handler) updateTaskStatus(c *gin.Context) {
 
 	var req models.UpdateTaskStatusRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
-		c.JSON(http.StatusBadRequest, models.ErrorResponse{
-			Error: models.ErrorDetail{
-				Code:    "VALIDATION_ERROR",
-				Message: err.Error(),
-			},
-		})
+		respondError(c, http.StatusBadRequest, "VALIDATION_ERROR", err.Error(), err)
 		return
 	}
 
 	if !req.Status.IsValid() {
-		c.JSON(http.StatusBadRequest, models.ErrorResponse{
-			Error: models.ErrorDetail{
-				Code:    "VALIDATION_ERROR",
-				Message: fmt.Sprintf("invalid status: %s", req.Status),
-			},
-		})
+		msg := fmt.Sprintf("invalid status: %s", req.Status)
+		respondError(c, http.StatusBadRequest, "VALIDATION_ERROR", msg, errors.New(msg))
 		return
 	}
 
 	task, err := h.taskService.UpdateTaskStatus(id, req.Status)
 	if err != nil {
-		status := http.StatusInternalServerError
-		code := "INTERNAL_ERROR"
-		
-		if err.Error() == fmt.Sprintf("task with ID %s not found", id) {
-			status = http.StatusNotFound
-			code = "NOT_FOUND"
-		}
-
-		c.JSON(status, models.ErrorResponse{
-			Error: models.ErrorDetail{
-				Code:    code,
-				Message: err.Error(),
-			},
-		})
+		respondServiceError(c, err)
 		return
 	}
 
@@ -282,12 +265,7 @@ func (h *Handler) deleteTask(c *gin.Context) {
 
 	err := h.taskService.DeleteTask(id)
 	if err != nil {
-		c.JSON(http.StatusNotFound, models.ErrorResponse{
-			Error: models.ErrorDetail{
-				Code:    "NOT_FOUND",
-				Message: err.Error(),
-			},
-		})
+		respondServiceError(c, err)
 		return
 	}
 
@@ -300,12 +278,7 @@ func (h *Handler) listComments(c *gin.Context) {
 
 	response, err := h.commentService.ListComments(taskID)
 	if err != nil {
-		c.JSON(http.StatusNotFound, models.ErrorResponse{
-			Error: models.ErrorDetail{
-				Code:    "NOT_FOUND",
-				Message: err.Error(),
-			},
-		})
+		respondServiceError(c, err)
 		return
 	}
 
@@ -318,23 +291,13 @@ func (h *Handler) addComment(c *gin.Context) {
 
 	var req models.CreateCommentRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
-		c.JSON(http.StatusBadRequest, models.ErrorResponse{
-			Error: models.ErrorDetail{
-				Code:    "VALIDATION_ERROR",
-				Message: err.Error(),
-			},
-		})
+		respondError(c, http.StatusBadRequest, "VALIDATION_ERROR", err.Error(), err)
 		return
 	}
 
 	comment, err := h.commentService.AddComment(taskID, req)
 	if err != nil {
-		c.JSON(http.StatusNotFound, models.ErrorResponse{
-			Error: models.ErrorDetail{
-				Code:    "NOT_FOUND",
-				Message: err.Error(),
-			},
-		})
+		respondServiceError(c, err)
 		return
 	}
 
@@ -348,12 +311,7 @@ func (h *Handler) deleteComment(c *gin.Context) {
 
 	err := h.commentService.DeleteComment(taskID, commentID)
 	if err != nil {
-		c.JSON(http.StatusNotFound, models.ErrorResponse{
-			Error: models.ErrorDetail{
-				Code:    "NOT_FOUND",
-				Message: err.Error(),
-			},
-		})
+		respondServiceError(c, err)
 		return
 	}
 
