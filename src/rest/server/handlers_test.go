@@ -224,6 +224,7 @@ func TestUpdateEndpointsErrorMapping(t *testing.T) {
 		{"get unknown", http.MethodGet, "/api/v1/tasks/nope", "", http.StatusNotFound, "NOT_FOUND"},
 		{"delete unknown", http.MethodDelete, "/api/v1/tasks/nope", "", http.StatusNotFound, "NOT_FOUND"},
 		{"comments unknown task", http.MethodGet, "/api/v1/tasks/nope/comments", "", http.StatusNotFound, "NOT_FOUND"},
+		{"add comment unknown task", http.MethodPost, "/api/v1/tasks/nope/comments", `{"author":"a","body":"hi"}`, http.StatusNotFound, "NOT_FOUND"},
 		{"delete unknown comment", http.MethodDelete, "/api/v1/tasks/ID/comments/nope", "", http.StatusNotFound, "NOT_FOUND"},
 	}
 	for _, tc := range tests {

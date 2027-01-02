@@ -176,8 +176,8 @@ def test_comments_unknown_task_404():
     r = requests.get(API + "/nope/comments", timeout=10)
     rec("test_comments_list_unknown_404", "GET", "/api/v1/tasks/nope/comments", None, r, 404)
     assert r.status_code == 404 and r.json()["error"]["code"] == "NOT_FOUND"
-    r = requests.post(API + "/nope/comments", json={"content": "hi", "author": "a"}, timeout=10)
-    assert r.status_code in (404, 400)
+    r = requests.post(API + "/nope/comments", json={"body": "hi", "author": "a"}, timeout=10)
+    assert r.status_code == 404 and r.json()["error"]["code"] == "NOT_FOUND"
 
 
 def test_comment_unknown_comment_404(tag):
