@@ -51,6 +51,8 @@ type Task struct {
 	UpdatedAt   time.Time    `json:"updated_at"`
 	DueDate     *time.Time   `json:"due_date,omitempty"`
 	CompletedAt *time.Time   `json:"completed_at,omitempty"`
+	Archived    bool         `json:"archived"`
+	ArchivedAt  *time.Time   `json:"archived_at,omitempty"`
 }
 
 // CreateTaskRequest represents a request to create a new task
@@ -83,6 +85,8 @@ type UpdateTaskStatusRequest struct {
 type SearchTasksQuery struct {
 	Query    string `form:"q" binding:"required,min=1"`
 	PageSize int    `form:"page_size,default=20" binding:"min=1,max=100"`
+	// IncludeArchived includes archived tasks in the results when true.
+	IncludeArchived bool `form:"include_archived"`
 }
 
 // SearchTasksResponse represents the response for searching tasks
@@ -100,6 +104,8 @@ type ListTasksQuery struct {
 	AssignedTo string     `form:"assigned_to"`
 	Tags       string     `form:"tags"`
 	SortOrder  SortOrder  `form:"sort_order"`
+	// IncludeArchived includes archived tasks in the results when true.
+	IncludeArchived bool `form:"include_archived"`
 }
 
 // ListTasksResponse represents the response for listing tasks
