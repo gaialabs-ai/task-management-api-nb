@@ -16,7 +16,10 @@ A task management REST API built with Go and the Gin framework. This implementat
 │       └── task_service.go
 ├── rest/                   # REST API implementation
 │   └── server/            # HTTP handlers and routing
-│       └── handlers.go
+│       ├── handlers.go
+│       ├── ui.go           # Serves the embedded web UI
+│       └── ui/
+│           └── index.html  # Web UI page
 ├── go.mod                  # Go module definition
 └── README.md
 ```
@@ -51,7 +54,14 @@ The server reads the port from the `PORT` environment variable. If not set, it d
 PORT=3000 go run cmd/rest-server/main.go
 ```
 
+## Web UI
+
+With the server running, open `http://localhost:8080/` (or the port set in `PORT`) in a browser. The page lists tasks newest first, and lets you create a task, change its status, archive a completed or cancelled task, and show archived tasks.
+
 ## API Endpoints
+
+### Web UI
+- `GET /` - Single-page web UI (HTML, no query params)
 
 ### Health Check
 - `GET /health` - Server health status
