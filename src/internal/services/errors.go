@@ -30,3 +30,8 @@ func (e *sentinelError) Unwrap() error { return e.sentinel }
 func newError(sentinel error, format string, args ...any) error {
 	return &sentinelError{msg: fmt.Sprintf(format, args...), sentinel: sentinel}
 }
+
+// errTaskNotFound is the not-found error for a task ID.
+func errTaskNotFound(id string) error {
+	return newError(ErrTaskNotFound, "task with ID %s not found", id)
+}
